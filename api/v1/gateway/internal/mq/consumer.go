@@ -3,11 +3,10 @@ package mq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"time"
-
-	"gateway/internal/blacklist"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -19,18 +18,20 @@ type TokenBlacklistedPayload struct {
 	ExpiresAt     time.Time `json:"expiresAt"`
 }
 
+type blacklistWriter interface {
+	AddToBlacklist(context.Context, string, time.Duration) error
+}
+
 type BlacklistConsumer struct {
 	conn             *amqp.Connection
 	channel          *amqp.Channel
 	queueName        string
-	exchangeName     string
-	routingKey       string
-	blacklistService *blacklist.BlacklistService
+	blacklistService blacklistWriter
 }
 
 func NewBlacklistConsumer(
 	amqpURL, exchange, routingKey, queue string,
-	bs *blacklist.BlacklistService,
+	bs blacklistWriter,
 ) (*BlacklistConsumer, error) {
 	conn, err := amqp.Dial(amqpURL)
 	if err != nil {
@@ -89,66 +90,51 @@ func NewBlacklistConsumer(
 		conn:             conn,
 		channel:          ch,
 		queueName:        q.Name,
-		exchangeName:     exchange,
-		routingKey:       routingKey,
 		blacklistService: bs,
 	}, nil
 }
 
-func (c *BlacklistConsumer) Start(ctx context.Context) error {
-	msgs, err := c.channel.Consume(
-		c.queueName,
-		"gateway-blacklist-consumer",
-		false,
-		false,
-		false,
-		false,
-		nil,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to register a consumer: %w", err)
+// Consume blocks until the broker disconnects or the gateway shuts down.
+func (c *BlacklistConsumer) Consume(ctx context.Context) error {
+	if err := c.channel.Qos(1, 0, false); err != nil {
+		return err
 	}
-
-	log.Printf("[RabbitMQ] Listening on queue '%s' (exchange: '%s', routingKey: '%s')", c.queueName, c.exchangeName, c.routingKey)
-
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				log.Println("[RabbitMQ] Consumer worker stopped.")
-				return
-			case d, ok := <-msgs:
-				if !ok {
-					log.Println("[RabbitMQ] Message delivery channel closed.")
-					return
-				}
-
-				log.Printf("[RabbitMQ] Received message: %s", string(d.Body))
-
-				var payload TokenBlacklistedPayload
-				if err := json.Unmarshal(d.Body, &payload); err != nil {
-					log.Printf("[RabbitMQ] Error parsing payload: %v. Rejecting message.", err)
-					_ = d.Nack(false, false)
-					continue
-				}
-
-				ttl := time.Until(payload.ExpiresAt)
-				if ttl <= 0 {
-					ttl = 24 * time.Hour
-				}
-
-				if err := c.blacklistService.AddToBlacklist(ctx, payload.TokenJti, ttl); err != nil {
-					log.Printf("[RabbitMQ] Failed to write to Redis: %v. Requeuing...", err)
-					_ = d.Nack(false, true)
-					continue
-				}
-
-				log.Printf("[RabbitMQ] JTI successfully blacklisted in Redis: %s (TTL: %v, IdentityId: %s)", payload.TokenJti, ttl, payload.IdentityId)
+	msgs, err := c.channel.Consume(c.queueName, "gateway-blacklist-consumer", false, false, false, false, nil)
+	if err != nil {
+		return err
+	}
+	log.Print("[RabbitMQ] Listening for token revocations")
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case d, ok := <-msgs:
+			if !ok {
+				return errors.New("revocation channel closed")
+			}
+			if err := c.handle(ctx, d, time.Now()); err != nil {
+				return err
 			}
 		}
-	}()
+	}
+}
 
-	return nil
+func (c *BlacklistConsumer) handle(ctx context.Context, d amqp.Delivery, now time.Time) error {
+	var payload TokenBlacklistedPayload
+	if err := json.Unmarshal(d.Body, &payload); err != nil || payload.TokenJti == "" || payload.ExpiresAt.IsZero() {
+		log.Print("[RabbitMQ] Rejecting invalid revocation message")
+		return d.Nack(false, false)
+	}
+	ttl := payload.ExpiresAt.Sub(now)
+	if ttl > 0 {
+		if err := c.blacklistService.AddToBlacklist(ctx, payload.TokenJti, ttl); err != nil {
+			if nackErr := d.Nack(false, true); nackErr != nil {
+				return nackErr
+			}
+			return err
+		}
+	}
+	return d.Ack(false)
 }
 
 func (c *BlacklistConsumer) Close() {

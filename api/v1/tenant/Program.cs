@@ -26,9 +26,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     {
         var jwksUrl = builder.Configuration["Jwt:JwksUrl"]!;
 
+        options.MapInboundClaims = false;
         options.RequireHttpsMetadata = builder.Environment.IsProduction();
         options.TokenValidationParameters = new TokenValidationParameters
         {
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
             ValidateIssuer = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidateAudience = false,
@@ -54,7 +56,11 @@ builder.Services.AddAuthorization(options =>
         policy.RequireClaim("role", "platform_admin"));
 
     options.AddPolicy("TenantMember", policy =>
-        policy.RequireAuthenticatedUser());
+        policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.Resource is HttpContext http &&
+            Guid.TryParse(http.Request.RouteValues["id"]?.ToString(), out var requested) &&
+            Guid.TryParse(context.User.FindFirst("tenant_id")?.Value, out var tenant) &&
+            requested == tenant));
 });
 builder.Services.AddDbContext<TenantDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));

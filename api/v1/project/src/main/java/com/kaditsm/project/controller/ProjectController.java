@@ -43,25 +43,25 @@ public class ProjectController {
     }
 
     @GetMapping("/{key}")
-    ProjectResponse get(@PathVariable String key) {
-        return projectService.get(key);
+    ProjectResponse get(@PathVariable String key, @AuthenticationPrincipal Jwt jwt) {
+        return projectService.get(key, UUID.fromString(jwt.getSubject()));
     }
 
     @PostMapping("/{key}/members")
     @ResponseStatus(HttpStatus.CREATED)
-    void addMember(@PathVariable String key, @Valid @RequestBody AddMemberRequest req) {
-        projectService.addMember(key, req);
+    void addMember(@PathVariable String key, @Valid @RequestBody AddMemberRequest req, @AuthenticationPrincipal Jwt jwt) {
+        projectService.addMember(key, req, UUID.fromString(jwt.getSubject()));
     }
 
     @DeleteMapping("/{key}/members/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void removeMember(@PathVariable String key, @PathVariable UUID userId) {
-        projectService.removeMember(key, userId);
+    void removeMember(@PathVariable String key, @PathVariable UUID userId, @AuthenticationPrincipal Jwt jwt) {
+        projectService.removeMember(key, userId, UUID.fromString(jwt.getSubject()));
     }
 
     @PatchMapping("/{key}/archive")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void archive(@PathVariable String key) {
-        projectService.archive(key);
+    void archive(@PathVariable String key, @AuthenticationPrincipal Jwt jwt) {
+        projectService.archive(key, UUID.fromString(jwt.getSubject()));
     }
 }

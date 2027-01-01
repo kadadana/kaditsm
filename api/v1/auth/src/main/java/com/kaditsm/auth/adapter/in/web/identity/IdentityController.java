@@ -20,7 +20,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import com.kaditsm.auth.config.security.UserPrincipal;
+import com.kaditsm.auth.domain.model.AccessToken;
+import com.kaditsm.auth.domain.exception.ForbiddenException;
 import java.util.List;
 import java.util.UUID;
 
@@ -48,14 +49,17 @@ public class IdentityController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<IdentityResponse> getById(@PathVariable UUID id) {
+    public ResponseEntity<IdentityResponse> getById(@PathVariable UUID id, @AuthenticationPrincipal AccessToken principal) {
         Identity identity = getIdentitiesUseCase.getIdentityById(id);
+        if (!identity.getTenantId().equals(principal.tenantId())) {
+            throw new ForbiddenException("Identity belongs to a different tenant.");
+        }
         return ResponseEntity.ok(identityDtoMapper.toResponse(identity));
     }
 
     @GetMapping
     public ResponseEntity<PagedResponse<IdentityResponse>> getAll(
-            @AuthenticationPrincipal UserPrincipal principal,
+            @AuthenticationPrincipal AccessToken principal,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Identity identity = getIdentitiesUseCase.getIdentityById(principal.identityId());
@@ -89,7 +93,8 @@ public class IdentityController {
     @PatchMapping("/{id}")
     public ResponseEntity<IdentityResponse> updateIdentity(
             @PathVariable("id") UUID accountId,
-            @Valid @RequestBody UpdateIdentity request) {
+            @Valid @RequestBody UpdateIdentity request, @AuthenticationPrincipal AccessToken principal) {
+        requireOwner(accountId, principal);
 
         UpdateIdentityUseCase.UpdateIdentityCommand command = identityDtoMapper.toCommand(accountId, request);
         Identity updatedAccount = updateIdentityUseCase.updateIdentity(command);
@@ -97,8 +102,16 @@ public class IdentityController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deactivateIdentity(@PathVariable("id") UUID accountId) {
+    public ResponseEntity<Void> deactivateIdentity(@PathVariable("id") UUID accountId,
+            @AuthenticationPrincipal AccessToken principal) {
+        requireOwner(accountId, principal);
         deactivateIdentityUseCase.deactivate(accountId);
         return ResponseEntity.noContent().build();
+    }
+
+    private static void requireOwner(UUID accountId, AccessToken principal) {
+        if (!accountId.equals(principal.identityId())) {
+            throw new ForbiddenException("Only the identity owner can make this change.");
+        }
     }
 }

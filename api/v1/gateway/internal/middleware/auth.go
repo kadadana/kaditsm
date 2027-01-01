@@ -7,23 +7,18 @@ import (
 	"gateway/internal/jwks"
 )
 
-// Public rotaların listesi
-var defaultPublicPaths = []string{
-	"/api/v1/auth/sessions",
-	"/api/v1/auth/identities",
-	"/api/v1/auth/password-reset-tokens",
-	"/api/v1/auth/.well-known",
-	"/health",
-}
-
-func isPublic(path string, method string) bool {
-	for _, p := range defaultPublicPaths {
-		if strings.HasPrefix(path, p) {
-			if path == "/api/v1/auth/identities" && method != http.MethodPost {
-				return false
-			}
+func isPublic(path, method string) bool {
+	switch method {
+	case http.MethodPost:
+		switch path {
+		case "/api/v1/auth/sessions", "/api/v1/auth/sessions/tokens", "/api/v1/auth/identities", "/api/v1/auth/password-reset-tokens":
 			return true
 		}
+	case http.MethodGet, http.MethodHead:
+		return path == "/api/v1/auth/.well-known/jwks.json"
+	case http.MethodPut:
+		id, ok := strings.CutPrefix(path, "/api/v1/auth/password-reset-tokens/")
+		return ok && id != "" && !strings.Contains(id, "/")
 	}
 	return false
 }
@@ -37,7 +32,7 @@ func Auth(km *jwks.KeyManager) func(http.Handler) http.Handler {
 			}
 
 			authHeader := r.Header.Get("Authorization")
-			if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+			if len(r.Header.Values("Authorization")) != 1 || !strings.HasPrefix(authHeader, "Bearer ") {
 				http.Error(w, `{"error":"missing or invalid authorization header"}`, http.StatusUnauthorized)
 				return
 			}

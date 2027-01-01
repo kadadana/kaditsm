@@ -5,9 +5,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "refresh_tokens", indexes = {
-        @Index(name = "idx_refresh_token_token", columnList = "token", unique = true)
-})
+@Table(name = "refresh_tokens")
 public class RefreshTokenJpaEntity {
 
     @Id

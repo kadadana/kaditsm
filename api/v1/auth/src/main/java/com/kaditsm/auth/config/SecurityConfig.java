@@ -41,7 +41,7 @@ public class SecurityConfig {
                                                 .permitAll()
 
                                                 .requestMatchers(HttpMethod.POST, "/sessions").permitAll()
-                                                .requestMatchers(HttpMethod.DELETE, "/sessions/**").permitAll()
+                                                .requestMatchers(HttpMethod.POST, "/sessions/tokens").permitAll()
                                                 .requestMatchers(HttpMethod.POST, "/identities").permitAll()
                                                 .requestMatchers("/password-reset-tokens/**").permitAll()
 

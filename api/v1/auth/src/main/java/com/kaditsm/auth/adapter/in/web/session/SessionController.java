@@ -13,7 +13,8 @@ import jakarta.validation.Valid;
 
 import java.util.UUID;
 
-import org.springframework.http.HttpHeaders;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.kaditsm.auth.domain.model.AccessToken;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -54,13 +55,7 @@ public class SessionController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> terminateSession(
             @PathVariable("id") UUID jti,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = true) String authHeader) {
-
-        String accessToken = null;
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            accessToken = authHeader.substring(7);
-        }
-
+            @AuthenticationPrincipal AccessToken accessToken) {
         terminateSessionUseCase.terminateSession(jti, accessToken);
         return ResponseEntity.noContent().build();
     }

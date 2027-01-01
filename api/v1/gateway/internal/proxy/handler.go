@@ -1,10 +1,6 @@
 package proxy
 
-import (
-	"net/http"
-
-	"gateway/internal/middleware"
-)
+import "net/http"
 
 type GatewayHandler struct {
 	router *Router
@@ -21,12 +17,6 @@ func (h *GatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		http.Error(w, `{"error":"route not found"}`, http.StatusNotFound)
 		return
-	}
-
-	if identityID, ok := middleware.GetIdentityID(r.Context()); ok && identityID != "" {
-		r.Header.Set("X-User-Id", identityID)
-	} else {
-		r.Header.Del("X-User-Id")
 	}
 
 	route.Forward(w, r)
