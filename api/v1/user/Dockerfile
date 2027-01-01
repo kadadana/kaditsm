@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages \
     -c Release -o /app --no-restore
 
 # Runtime stage
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24
 RUN apk add --no-cache curl
 WORKDIR /app
 COPY --from=build /app .

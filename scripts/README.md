@@ -70,7 +70,7 @@ This leaves other services and existing passwords alone. It rejects an unexpecte
 
 ## Application startup checks
 
-Build trusted sources on the workstation with Python 3.11+, JDKs 21 and 26, Go 1.27.1 and .NET 10. Set `JAVA_21_HOME` and `JAVA_26_HOME` to the respective JDK directories. Run [package_dev.py](package_dev.py) from the repository root with a new archive path outside the repository. It packages Linux x86-64 assets. The development publish imports [dev-runtime.targets](dev-runtime.targets) to use Microsoft.Bcl.Cryptography 10.0.16 with NuGet auditing enabled. Production builds do not import this file. Packaging skips Java tests. Run service tests separately when changing application code.
+Build trusted sources on the workstation with Python 3.11+, JDKs 21 and 26, Go 1.27.1 and .NET 10. Set `JAVA_21_HOME` and `JAVA_26_HOME` to the respective JDK directories. Run [package_dev.py](package_dev.py) from the repository root with a new archive path outside the repository. It packages Linux x86-64 assets using the same .NET project dependencies as regular builds. Packaging skips Java tests. Run service tests separately when changing application code.
 
 ```sh
 python3 -B scripts/package_dev.py /path/outside/checkout/dev-apps.tar.gz
