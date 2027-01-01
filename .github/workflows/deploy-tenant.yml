@@ -1,38 +1,51 @@
 name: Deploy Tenant Service
 
 on:
-    push:
-        branches:
-            - main
-        paths:
-            - "api/v1/tenant/**"
-            - ".github/workflows/deploy-tenant.yml"
+  push:
+    branches: [main]
+    paths:
+      - "api/v1/tenant/**"
+      - ".github/workflows/deploy-tenant.yml"
+  workflow_dispatch:
+    inputs:
+      rollback_image:
+        description: "Restore the saved Tenant image. Enter its full sha256 ID after checking compatibility."
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-    deploy:
-        runs-on: self-hosted
-        environment: tenant-prod
-
-        steps:
-            - name: Checkout Code
-              uses: actions/checkout@v4
-
-            - name: Deploy Tenant Service
-              working-directory: ./api/v1/tenant
-              env:
-                  DOCKER_BUILDKIT: 1
-                  COMPOSE_DOCKER_CLI_BUILD: 1
-                  PORT: ${{ vars.PORT }}
-                  POSTGRES_PORT: ${{ vars.POSTGRES_PORT }}
-                  POSTGRES_DB: ${{ vars.POSTGRES_DB }}
-                  POSTGRES_USER: ${{ vars.POSTGRES_USER }}
-                  POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-                  RABBITMQ_PORT: ${{ vars.RABBITMQ_PORT }}
-                  RABBITMQ_MGMT_PORT: ${{ vars.RABBITMQ_MGMT_PORT }}
-                  RABBITMQ_USER: ${{ vars.RABBITMQ_USER }}
-                  RABBITMQ_PASS: ${{ secrets.RABBITMQ_PASS }}
-                  JWKS_URL: ${{vars.JWKS_URL}}
-                  JWT_ISSUER: ${{vars.JWT_ISSUER}}
-              run: |
-                  docker network inspect kaditsm-network >/dev/null 2>&1 || docker network create kaditsm-network
-                  docker compose up -d --build --wait --wait-timeout 180
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    environment: tenant-prod
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release and verify Tenant
+        env:
+          DOCKER_BUILDKIT: 1
+          COMPOSE_DOCKER_CLI_BUILD: 1
+          PORT: ${{ vars.PORT }}
+          POSTGRES_PORT: ${{ vars.POSTGRES_PORT }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          RABBITMQ_PORT: ${{ vars.RABBITMQ_PORT }}
+          RABBITMQ_MGMT_PORT: ${{ vars.RABBITMQ_MGMT_PORT }}
+          RABBITMQ_USER: ${{ vars.RABBITMQ_USER }}
+          RABBITMQ_PASS: ${{ secrets.RABBITMQ_PASS }}
+          JWKS_URL: ${{vars.JWKS_URL}}
+          JWT_ISSUER: ${{vars.JWT_ISSUER}}
+          ROLLBACK_IMAGE: ${{ inputs.rollback_image }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 scripts/production.py rollback tenant
+          else
+            docker network inspect kaditsm-network >/dev/null 2>&1 || docker network create kaditsm-network
+            python3 scripts/production.py deploy tenant
+          fi

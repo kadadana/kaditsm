@@ -2,23 +2,31 @@ name: Deploy Gateway Service
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "api/v1/gateway/**"
       - ".github/workflows/deploy-gateway.yml"
+  workflow_dispatch:
+    inputs:
+      rollback_image:
+        description: "Restore the saved Gateway image. Enter its full sha256 ID after checking compatibility."
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: self-hosted
     environment: gateway-prod
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Deploy Gateway Service
-        working-directory: ./api/v1/gateway
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release and verify Gateway
         env:
           DOCKER_BUILDKIT: 1
           COMPOSE_DOCKER_CLI_BUILD: 1
@@ -32,7 +40,11 @@ jobs:
           RABBITMQ_EXCHANGE: ${{ vars.RABBITMQ_EXCHANGE }}
           RABBITMQ_ROUTING_KEY: ${{ vars.RABBITMQ_ROUTING_KEY }}
           RABBITMQ_QUEUE: ${{ vars.RABBITMQ_QUEUE }}
+          ROLLBACK_IMAGE: ${{ inputs.rollback_image }}
         run: |
-          docker network inspect kaditsm-network >/dev/null 2>&1 || docker network create kaditsm-network
-
-          docker compose up -d --build gateway-service --wait --wait-timeout 45
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 scripts/production.py rollback gateway
+          else
+            docker network inspect kaditsm-network >/dev/null 2>&1 || docker network create kaditsm-network
+            python3 scripts/production.py deploy gateway
+          fi

@@ -22,6 +22,8 @@ KadITSM is a solo learning project for building a multi-tenant project and issue
 
 **Pull request checks.** [PR validation](.github/workflows/pr-checks.yml) runs all six services and development tooling on GitHub-hosted runners. Require a successful `KadITSM CI` result on the current PR revision before merging. Keep this check name stable and run the workflow on every PR to `main`. See [CI coverage and runner boundaries](.github/ci.md).
 
+**Production operations.** Follow the [production runbook](.github/production.md) for service probes, log rotation and application recovery. Manual dispatch of a deploy workflow restores a saved image. Use the separate Production health workflow for read-only checks.
+
 ## One Docker VM for development and production
 
 Use the existing Docker VM for both environments. Do not provision additional VMs. Keep the host address, SSH configuration, credentials, and environment files outside the repository.

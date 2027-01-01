@@ -1,0 +1,30 @@
+# Production operations
+
+## Verify a release
+
+Match the merged commit to every triggered Deploy workflow. Each job uses the service's GitHub environment on the shared runner. The [release script](../scripts/production.py) tags the running image only when its Docker and HTTP checks pass. Compose builds the application, reconciles its dependencies and waits for health. Check the job result and the final image ID. A failed job can leave a new container running.
+
+| Application | Health response | Additional read-only request |
+| --- | --- | --- |
+| Auth | `/actuator/health` 200 | `/.well-known/jwks.json` 200 with an RSA key |
+| Gateway | `/health` 200 | `/api/v1/tenants` 401 |
+| Project | `/actuator/health` 200 | `/projects` 401 |
+| Tenant | `/health` 200 | `/00000000-0000-0000-0000-000000000000` 401 |
+| User | `/health` 200 | `/users/me` 401 |
+
+The probes use the published loopback ports without credentials. A 401 checks the authentication boundary. It does not cover authenticated requests, tenant isolation or event delivery.
+
+## Monitor and investigate
+
+[Production health](workflows/production-health.yml) runs hourly at minute 17 UTC and accepts manual runs on `main`. It checks all five applications, reports each failure and fails the job if any check fails. Use Actions run history and account notification preferences for alerts. Check the runner separately if runs stay queued. A VM outage also takes this monitor offline.
+
+From a trusted checkout on the VM, run `python3 scripts/production.py check` or append a service name. Confirm the Docker context first. Investigate only the affected container. For example, use `docker logs --since 10m --tail 100 tenant-service` privately. Redact credentials and personal data before sharing any excerpt. Never publish raw logs or environment dumps.
+
+Each application uses Docker's JSON file driver with three 10 MiB files including the current file. Rotation takes effect on container recreation. Database, broker and host logging policies are unchanged.
+
+## Recover one application
+
+1. Identify the failed release and stop overlapping releases of that service. Check whether the previous binary works with the current schema, secrets, environment and mounted files. Gateway uses the current routes file. If incompatible, prepare a forward fix or a reviewed revert. Get owner approval before deleting production data or applying a hard-to-reverse migration.
+2. Find the `Saved` line in the job and compare the full image ID with the local tag. For Tenant, run `docker image inspect --format '{{.Id}}' kaditsm-rollback/tenant:previous` on the VM. A retry without a healthy baseline leaves any older tag untouched. Verify its provenance before use. A missing image requires a reviewed rebuild.
+3. In Actions, open the affected **Deploy** workflow, select **Run workflow** on `main` and enter the verified full `sha256:` ID. Manual dispatch is a rollback. It refuses a mismatched image and uses the current Compose configuration to recreate only that application, without a build, pull or dependency restart.
+4. Confirm the restored image ID, service probes, dependency health and expected volumes. Record the result in the issue. Reconcile `main` through a PR before the next deployment. Image recovery cannot reverse a database migration.

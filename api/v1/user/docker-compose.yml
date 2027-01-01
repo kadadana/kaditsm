@@ -61,6 +61,11 @@ services:
     networks: [ kaditsm-network ]
 
   user-service:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     build: .
     container_name: user-service
     restart: unless-stopped
