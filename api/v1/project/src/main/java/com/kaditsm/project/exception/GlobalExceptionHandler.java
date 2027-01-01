@@ -1,5 +1,7 @@
 package com.kaditsm.project.exception;
 
+import org.springframework.security.access.AccessDeniedException;
+
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -10,6 +12,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<Map<String, String>> forbidden(AccessDeniedException e) {
+        return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
+    }
 
     @ExceptionHandler(ProjectNotFoundException.class)
     ResponseEntity<Map<String, String>> notFound(ProjectNotFoundException e) {

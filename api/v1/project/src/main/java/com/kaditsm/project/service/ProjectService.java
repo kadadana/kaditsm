@@ -1,5 +1,7 @@
 package com.kaditsm.project.service;
 
+import org.springframework.security.access.AccessDeniedException;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -54,13 +56,13 @@ public class ProjectService {
     }
 
     @Transactional
-    public ProjectResponse get(String key) {
-        return ProjectResponse.from(find(key));
+    public ProjectResponse get(String key, UUID actorId) {
+        return ProjectResponse.from(findForMember(key, actorId, false));
     }
 
     @Transactional
-    public void addMember(String key, AddMemberRequest req) {
-        var p = find(key);
+    public void addMember(String key, AddMemberRequest req, UUID actorId) {
+        var p = findForMember(key, actorId, true);
         if (p.getStatus() == ProjectStatus.ARCHIVED)
             throw new BusinessRuleException("Archived project");
         if (members.existsByProjectIdAndUserId(p.getId(), req.userId()))
@@ -74,8 +76,8 @@ public class ProjectService {
     }
 
     @Transactional
-    public void removeMember(String key, UUID userId) {
-        var p = find(key);
+    public void removeMember(String key, UUID userId, UUID actorId) {
+        var p = findForMember(key, actorId, true);
         var m = members.findByProjectIdAndUserId(p.getId(), userId)
                 .orElseThrow(() -> new BusinessRuleException("Not a member"));
         if (m.getRole() == ProjectRole.ADMIN
@@ -85,11 +87,17 @@ public class ProjectService {
     }
 
     @Transactional
-    public void archive(String key) {
-        find(key).setStatus(ProjectStatus.ARCHIVED);
+    public void archive(String key, UUID actorId) {
+        findForMember(key, actorId, true).setStatus(ProjectStatus.ARCHIVED);
     }
 
-    private Project find(String key) {
-        return projects.findByKey(key).orElseThrow(() -> new ProjectNotFoundException(key));
+    private Project findForMember(String key, UUID actorId, boolean adminRequired) {
+        Project project = projects.findByKey(key).orElseThrow(() -> new ProjectNotFoundException(key));
+        ProjectMember member = members.findByProjectIdAndUserId(project.getId(), actorId)
+                .orElseThrow(() -> new ProjectNotFoundException(key));
+        if (adminRequired && member.getRole() != ProjectRole.ADMIN) {
+            throw new AccessDeniedException("Project administrator required");
+        }
+        return project;
     }
 }
