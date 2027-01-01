@@ -102,7 +102,12 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.jdk }}
-      - name: Build and run Spring context tests
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.service == 'auth'
+        with:
+          go-version-file: api/v1/gateway/go.mod
+          cache: false
+      - name: Run Java tests and verify the Auth session contract through Gateway
         working-directory: api/v1/${{ matrix.service }}
         env:
           SPRING_PROFILES_ACTIVE: ci
@@ -121,12 +126,17 @@ jobs:
           JWT_ISSUER: kaditsm-ci
           JWT_KEY_ID: ephemeral
           JWT_JWKS_URL: http://127.0.0.1:18080/.well-known/jwks.json
+          CI_AUTH_REDIS: ${{ job.services.redis.id }}
+          CI_BROKER: ${{ job.services.rabbitmq.id }}
         run: |
           if [[ "${{ matrix.service }}" == auth ]]; then
             JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)
             export JWT_PRIVATE_KEY
           fi
           sh ./mvnw -B --no-transfer-progress verify
+          if [[ "${{ matrix.service }}" == auth ]]; then
+            python3 -B ../../../scripts/ci_sessions.py
+          fi
       - name: Verify the production image build
         run: docker build api/v1/${{ matrix.service }}
 

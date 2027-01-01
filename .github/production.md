@@ -14,6 +14,10 @@ Match the merged commit to every triggered Deploy workflow. Each job uses the se
 
 The probes use the published loopback ports without credentials. A 401 checks the authentication boundary. It does not cover authenticated requests, tenant isolation or event delivery.
 
+After a Gateway or Auth release, also check `GET /api/v1/auth/.well-known/jwks.json` through Gateway. Verify that the public key set matches Auth, and check the consumer count and pending deliveries on `gateway.token.blacklist.queue`. See the [Gateway contract](../api/v1/gateway/README.md) for broker permissions. Keep the gateway issuer aligned with Auth and use the service DNS name on the shared network for JWKS. Do not create production identities for smoke tests.
+
+Session rotation uses a conditional database update. Older Auth images checked Redis alone for rotated refresh tokens. Avoid a downgrade that could accept an already rotated refresh token. Use a forward fix when reverting would lose those checks. A rollback of Gateway also keeps the currently mounted routes file.
+
 ## Monitor and investigate
 
 [Production health](workflows/production-health.yml) runs hourly at minute 17 UTC and accepts manual runs on `main`. It checks all five applications, reports each failure and fails the job if any check fails. Use Actions run history and account notification preferences for alerts. Check the runner separately if runs stay queued. A VM outage also takes this monitor offline.
