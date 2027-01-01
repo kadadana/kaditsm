@@ -1,0 +1,6 @@
+<Project>
+  <!-- Only imported by the development publish command. Keep NuGet auditing enabled. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'UserService.Api' Or '$(MSBuildProjectName)' == 'TenantService' Or '$(MSBuildProjectName)' == 'PermissionService.Host'">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+</Project>

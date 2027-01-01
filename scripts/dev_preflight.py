@@ -33,7 +33,7 @@ def read(*args):
     result = subprocess.run(args, capture_output=True, text=True, timeout=30)
     if result.returncode:
         if args[:2] == ("docker", "compose"):
-            raise Blocked("Check the dev Compose file, DEV_* ports, DEV_KAFKA_HOST "
+            raise Blocked("Check the dev Compose file, DEV_* ports, DEV_KAFKA_HOST, PROJECT_DB_PASSWORD "
                           "and SPICEDB_GRPC_PRESHARED_KEY in the dev environment.")
         raise Blocked(f"Cannot run {args[0]}. Check installation and local permissions.")
     return result.stdout.strip()
@@ -193,9 +193,9 @@ def port_issues(services, selected, owners, listeners):
                 yield f"TCP {number} for {name} is already listening on the VM."
 
 
-def capacity_issues(selected, states, available, disk):
+def capacity_issues(selected, states, available, disk, extra_memory=0):
     starting = selected - {name for name, state in states.items() if state == "running"}
-    memory_needed = 1024 + sum(MEMORY[n] for n in starting)
+    memory_needed = 1024 + extra_memory + sum(MEMORY[n] for n in starting)
     disk_needed = 2048 + 512 * len(starting)
     print(f"RAM available {available} MiB, planned minimum {memory_needed} MiB")
     print(f"Docker disk free {disk} MiB, planned minimum {disk_needed} MiB")
@@ -205,7 +205,7 @@ def capacity_issues(selected, states, available, disk):
         yield "Insufficient Docker disk space. Review usage before starting dependencies."
 
 
-def check(path, requested):
+def check(path, requested, extra_memory=0):
     check_target()
     config = load_config(path)
     services = config["services"]
@@ -224,7 +224,7 @@ def check(path, requested):
     available = int(mem.split()[1]) // 1024
     disk = shutil.disk_usage(root).free // (1024 * 1024)
     issues = list(port_issues(services, selected, owners, listeners))
-    issues.extend(capacity_issues(selected, states, available, disk))
+    issues.extend(capacity_issues(selected, states, available, disk, extra_memory))
     for name in sorted(selected):
         if states.get(name) in ("restarting", "paused", "dead", "removing"):
             issues.append(f"Investigate the state of {name} before startup.")
