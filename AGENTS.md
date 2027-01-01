@@ -18,7 +18,9 @@ KadITSM is a solo learning project for building a multi-tenant project and issue
 5. Resolve review requests and failed checks. Merge when the acceptance criteria are met, relevant tests pass, and required reviews and checks are satisfied.
 6. Verify the merge, issue closure, and **Done** status. For each triggered deployment, check the workflow result, service health, and a relevant smoke test. Report deployment failures separately from merge results.
 
-**Deployment triggers.** The workflows in [.github/workflows](.github/workflows) run on a self-hosted runner after pushes to `main` that touch `api/v1/<service>/**` or `.github/workflows/deploy-<service>.yml`. Even a comment in a service directory can trigger production deployment. The deploy jobs build and wait for health checks. Run tests before merging.
+**Deployment triggers.** The `deploy-*.yml` workflows in [.github/workflows](.github/workflows) run on a self-hosted runner after pushes to `main` that touch `api/v1/<service>/**` or `.github/workflows/deploy-<service>.yml`. Even a comment in a service directory can trigger production deployment. The deploy jobs build and wait for health checks. Run tests before merging.
+
+**Pull request checks.** [PR validation](.github/workflows/pr-checks.yml) runs all six services and development tooling on GitHub-hosted runners. Require a successful `KadITSM CI` result on the current PR revision before merging. Keep this check name stable and run the workflow on every PR to `main`. See [CI coverage and runner boundaries](.github/ci.md).
 
 ## One Docker VM for development and production
 

@@ -33,10 +33,9 @@ def build(folder):
                    cwd=API / "gateway", check=True,
                    env={**os.environ, "GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0"})
     shutil.copyfile(API / "gateway/routes.json", gateway / "routes.json")
-    targets = ROOT / "scripts/dev-runtime.targets"
     for service, project in PROJECTS.items():
         subprocess.run(["dotnet", "publish", str(API / project), "-c", "Release",
-                        "-p:UseAppHost=false", f"-p:CustomAfterMicrosoftCommonTargets={targets}",
+                        "-p:UseAppHost=false",
                         "-o", str(folder / service)], check=True)
 
 

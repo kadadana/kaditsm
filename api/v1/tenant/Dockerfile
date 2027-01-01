@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0-preview-alpine AS builder
+FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS builder
 WORKDIR /src
 
 COPY *.csproj ./
@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages \
     --mount=type=cache,target=/root/.local/share \
     dotnet publish -c Release -o /app/publish /p:UseAppHost=false --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-preview-alpine AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-alpine3.24 AS final
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8082

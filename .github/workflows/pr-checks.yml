@@ -1,0 +1,189 @@
+name: Pull request checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tooling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the development tools
+        run: python3 -B -m unittest discover -s scripts -v
+      - name: Validate the development infrastructure with disposable settings
+        env:
+          DEV_POSTGRES_PORT: "5431"
+          DEV_GATEWAY_REDIS_PORT: "6370"
+          DEV_AUTH_REDIS_PORT: "6371"
+          DEV_RABBITMQ_PORT: "5662"
+          DEV_RABBITMQ_MGMT_PORT: "15662"
+          DEV_KAFKA_HOST: localhost
+          DEV_KAFKA_PORT: "9082"
+          PROJECT_DB_PASSWORD: ci
+          SPICEDB_GRPC_PRESHARED_KEY: ci
+        run: |
+          bash -n init-db.sh
+          docker compose --env-file /dev/null -f docker-compose.infra.yml config --quiet
+
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: api/v1/gateway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: api/v1/gateway/go.mod
+          cache: false
+      - run: go build -o "$RUNNER_TEMP/gateway" ./cmd/gateway
+      - run: go vet ./...
+      - run: go test ./...
+
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: auth
+            jdk: "26"
+          - service: project
+            jdk: "21"
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+      rabbitmq:
+        image: rabbitmq:3.13-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ci
+          RABBITMQ_DEFAULT_PASS: ci
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+      - name: Build and run Spring context tests
+        working-directory: api/v1/${{ matrix.service }}
+        env:
+          SPRING_PROFILES_ACTIVE: ci
+          PORT: "0"
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_NAME: ci
+          DB_USER: ci
+          DB_PASSWORD: ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: "6379"
+          RABBITMQ_HOST: 127.0.0.1
+          RABBITMQ_PORT: "5672"
+          RABBITMQ_USERNAME: ci
+          RABBITMQ_PASSWORD: ci
+          JWT_ISSUER: kaditsm-ci
+          JWT_KEY_ID: ephemeral
+          JWT_JWKS_URL: http://127.0.0.1:18080/.well-known/jwks.json
+        run: |
+          if [[ "${{ matrix.service }}" == auth ]]; then
+            JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)
+            export JWT_PRIVATE_KEY
+          fi
+          sh ./mvnw -B --no-transfer-progress verify
+
+  dotnet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Build all .NET services with NuGet auditing
+        run: |
+          dotnet build api/v1/tenant/TenantService.csproj -c Release
+          dotnet build api/v1/user/UserService.slnx -c Release
+          dotnet build api/v1/permission/PermissionService.slnx -c Release
+      - name: Run permission tests with disposable PostgreSQL, SpiceDB and gRPC host
+        working-directory: api/v1/permission
+        env:
+          DOTNET_ENVIRONMENT: Development
+          Ports__Rest: "8085"
+          Ports__Grpc: "9085"
+          ConnectionStrings__Permission: Host=127.0.0.1;Database=ci;Username=ci;Password=ci
+          SpiceDb__Endpoint: 127.0.0.1:50051
+          SpiceDb__Token: ci-spicedb
+          Jwt__Issuer: kaditsm-ci
+          Jwt__JwksUrl: http://127.0.0.1:18080/.well-known/jwks.json
+        run: bash ../../../scripts/ci-permission.sh
+      - name: Verify production Docker builds without deploying
+        run: |
+          docker build api/v1/tenant
+          docker build api/v1/user
+
+  required:
+    name: KadITSM CI
+    if: always()
+    needs: [tooling, gateway, java, dotnet]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os
+          results = {job: data["result"] for job, data in json.loads(os.environ["RESULTS"]).items()}
+          print(results)
+          if not results or any(result != "success" for result in results.values()):
+              raise SystemExit(1)
