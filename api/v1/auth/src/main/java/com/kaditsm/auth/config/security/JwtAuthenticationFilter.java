@@ -9,18 +9,20 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.kaditsm.auth.application.port.out.TokenBlacklistPort;
 import com.kaditsm.auth.application.port.out.TokenParserPort;
 
 import java.io.IOException;
 import java.util.Collections;
-import java.util.UUID;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final TokenParserPort tokenParserPort;
+    private final TokenBlacklistPort blacklist;
 
-    public JwtAuthenticationFilter(TokenParserPort tokenParserPort) {
+    public JwtAuthenticationFilter(TokenParserPort tokenParserPort, TokenBlacklistPort blacklist) {
+        this.blacklist = blacklist;
         this.tokenParserPort = tokenParserPort;
     }
 
@@ -34,20 +36,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
 
-            try {
-                if (tokenParserPort.validateToken(token)) {
-                    UUID identityId = tokenParserPort.extractIdentityId(token);
-
-                    UserPrincipal principal = new UserPrincipal(identityId);
-
-                    UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                            principal, null, Collections.emptyList());
-
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
-                }
-            } catch (Exception e) {
-                SecurityContextHolder.clearContext();
-            }
+            tokenParserPort.parseAccessToken(token)
+                    .filter(access -> !blacklist.isBlacklisted(access.id()))
+                    .ifPresent(access -> SecurityContextHolder.getContext().setAuthentication(
+                            new UsernamePasswordAuthenticationToken(access, null, Collections.emptyList())));
         }
 
         filterChain.doFilter(request, response);

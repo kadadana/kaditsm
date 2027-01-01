@@ -47,7 +47,7 @@ public class JwtTokenProviderAdapter implements TokenProviderPort {
                                 .claim("is_revoked", false)
                                 .issuedAt(Date.from(now))
                                 .expiration(Date.from(refreshExpiry))
-                                .signWith(jwksKeyProviderPort.getPrivateKey())
+                                .signWith(jwksKeyProviderPort.getPrivateKey(), Jwts.SIG.RS256)
                                 .compact();
 
                 return refreshToken;
@@ -69,7 +69,7 @@ public class JwtTokenProviderAdapter implements TokenProviderPort {
                                 .claim("is_revoked", refreshTokenEntity.isRevoked())
                                 .issuedAt(Date.from(now))
                                 .expiration(Date.from(refreshTokenEntity.getExpiresAt()))
-                                .signWith(jwksKeyProviderPort.getPrivateKey())
+                                .signWith(jwksKeyProviderPort.getPrivateKey(), Jwts.SIG.RS256)
                                 .compact();
 
                 String accessToken = Jwts.builder()
@@ -82,7 +82,7 @@ public class JwtTokenProviderAdapter implements TokenProviderPort {
                                 .claims(extraClaims)
                                 .issuedAt(Date.from(now))
                                 .expiration(Date.from(accessExpiry))
-                                .signWith(jwksKeyProviderPort.getPrivateKey())
+                                .signWith(jwksKeyProviderPort.getPrivateKey(), Jwts.SIG.RS256)
                                 .compact();
 
                 return new LoginResult(accessToken, refreshToken);

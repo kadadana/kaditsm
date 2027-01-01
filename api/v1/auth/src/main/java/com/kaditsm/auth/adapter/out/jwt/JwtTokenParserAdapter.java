@@ -1,72 +1,69 @@
 package com.kaditsm.auth.adapter.out.jwt;
 
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
 import com.kaditsm.auth.application.port.out.JwksKeyProviderPort;
 import com.kaditsm.auth.application.port.out.TokenParserPort;
+import com.kaditsm.auth.domain.exception.InvalidRefreshTokenException;
+import com.kaditsm.auth.domain.model.AccessToken;
 import com.kaditsm.auth.domain.model.RefreshToken;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
-
-import org.springframework.stereotype.Component;
-
-import java.time.Duration;
-import java.time.Instant;
-import java.util.UUID;
 
 @Component
 public class JwtTokenParserAdapter implements TokenParserPort {
 
-    private final JwksKeyProviderPort jwkKeyProviderPort;
+    private final JwtParser parser;
 
-    public JwtTokenParserAdapter(JwksKeyProviderPort jwkKeyProviderPort) {
-        this.jwkKeyProviderPort = jwkKeyProviderPort;
+    public JwtTokenParserAdapter(JwksKeyProviderPort keys, @Value("${jwt.issuer}") String issuer) {
+        parser = Jwts.parser().verifyWith(keys.getPublicKey()).requireIssuer(issuer).build();
     }
 
     @Override
-    public boolean validateToken(String token) {
+    public Optional<AccessToken> parseAccessToken(String token) {
         try {
-            parseClaims(token);
-            return true;
+            Claims claims = parseClaims(token);
+            if (claims.containsKey("is_revoked") || !(claims.get("role") instanceof String role)
+                    || role.isBlank() || !(claims.get("tenant_id") instanceof String tenantId)) {
+                return Optional.empty();
+            }
+            return Optional.of(new AccessToken(UUID.fromString(claims.getId()), UUID.fromString(claims.getSubject()),
+                    UUID.fromString(tenantId), claims.getExpiration().toInstant()));
         } catch (JwtException | IllegalArgumentException e) {
-            return false;
+            return Optional.empty();
         }
     }
 
     @Override
     public RefreshToken parseRefreshToken(String token) {
-        Claims claims = parseClaims(token);
-        UUID jti = UUID.fromString(claims.getId());
-        UUID identityId = UUID.fromString(claims.getSubject());
-        Instant expiresAt = claims.getExpiration().toInstant();
-        boolean revoked = claims.get("is_revoked", Boolean.class);
-        Instant createdAt = claims.getIssuedAt().toInstant();
-
-        return new RefreshToken(jti, identityId, expiresAt, revoked, createdAt);
-    }
-
-    @Override
-    public UUID extractIdentityId(String token) {
-        return UUID.fromString(parseClaims(token).getSubject());
-    }
-
-    @Override
-    public UUID extractJti(String token) {
-        return UUID.fromString(parseClaims(token).getId());
-    }
-
-    @Override
-    public Duration getRemainingTtl(String token) {
-        Instant expiresAt = parseClaims(token).getExpiration().toInstant();
-        Duration remaining = Duration.between(Instant.now(), expiresAt);
-        return remaining.isNegative() ? Duration.ZERO : remaining;
+        try {
+            Claims claims = parseClaims(token);
+            if (!Boolean.FALSE.equals(claims.get("is_revoked")) || claims.getIssuedAt() == null) {
+                throw new InvalidRefreshTokenException("Invalid refresh token");
+            }
+            return new RefreshToken(UUID.fromString(claims.getId()), UUID.fromString(claims.getSubject()),
+                    claims.getExpiration().toInstant(), false, claims.getIssuedAt().toInstant());
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new InvalidRefreshTokenException("Invalid refresh token");
+        }
     }
 
     private Claims parseClaims(String token) {
-        return Jwts.parser()
-                .verifyWith(jwkKeyProviderPort.getPublicKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        var signed = parser.parseSignedClaims(token);
+        if (!Jwts.SIG.RS256.getId().equals(signed.getHeader().getAlgorithm())) {
+            throw new IllegalArgumentException("Unexpected signature algorithm");
+        }
+        Claims claims = signed.getPayload();
+        if (claims.getId() == null || claims.getSubject() == null || claims.getExpiration() == null) {
+            throw new IllegalArgumentException("Missing token claims");
+        }
+        return claims;
     }
 }

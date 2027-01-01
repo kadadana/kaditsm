@@ -6,6 +6,7 @@ import com.kaditsm.auth.domain.model.RefreshToken;
 
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,11 +30,8 @@ public class RefreshTokenPersistenceAdapter implements RefreshTokenRepositoryPor
     }
 
     @Override
-    public void revoke(UUID token) {
-        refreshTokenRepositoryPort.findById(token).ifPresent(entity -> {
-            entity.setRevoked(true);
-            refreshTokenRepositoryPort.save(entity);
-        });
+    public boolean revokeActive(UUID jti, UUID identityId, Instant now) {
+        return refreshTokenRepositoryPort.revokeActive(jti, identityId, now) == 1;
     }
 
     @Override
