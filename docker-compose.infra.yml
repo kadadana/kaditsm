@@ -18,6 +18,7 @@ services:
       USER_DB_NAME: ${USER_DB_NAME:-user_db}
       USER_DB_USER: ${USER_DB_USER:-user_user}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD:-user_pass}
+      PROJECT_DB_PASSWORD: ${PROJECT_DB_PASSWORD:?set PROJECT_DB_PASSWORD}
       PERMISSION_DB_NAME: ${PERMISSION_DB_NAME:-permission_db}
       PERMISSION_DB_USER: ${PERMISSION_DB_USER:-permission_user}
       PERMISSION_DB_PASSWORD: ${PERMISSION_DB_PASSWORD:-permission_pass}
@@ -114,7 +115,7 @@ services:
     volumes:
       - dev-kaditsm-kafka-data:/var/lib/kafka/data
     healthcheck:
-      test: [ "CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/9092'" ]
+      test: [ "CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/19092'" ]
       interval: 30s
       timeout: 5s
       retries: 5

@@ -1,6 +1,32 @@
 #!/bin/bash
 set -e
 
+# Fresh volumes run this automatically. Existing dev volumes can run just
+# this section with --project-only, without changing any existing passwords.
+: "${PROJECT_DB_PASSWORD:?Set PROJECT_DB_PASSWORD for the development project role}"
+psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'PROJECT_SQL'
+    \getenv project_password PROJECT_DB_PASSWORD
+    SELECT format('CREATE ROLE project_user LOGIN PASSWORD %L', :'project_password')
+    WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'project_user')\gexec
+
+    SELECT 'CREATE DATABASE project_db OWNER project_user'
+    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'project_db')\gexec
+
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT FROM pg_database
+            WHERE datname = 'project_db' AND pg_get_userbyid(datdba) = 'project_user'
+        ) THEN
+            RAISE EXCEPTION 'Check the existing owner of project_db before continuing';
+        END IF;
+    END
+    $$;
+PROJECT_SQL
+if [ "${1:-}" = "--project-only" ]; then
+    exit 0
+fi
+
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
     -- 1. Auth Service (User & DB)
     DO \$\$
