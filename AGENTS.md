@@ -30,7 +30,7 @@ Use the existing Docker VM for both environments. Do not provision additional VM
 - **On demand**, start only the dev dependencies needed for the task. Stop only those started for the task. Preserve volumes and avoid host-wide cleanup. Recheck production health after infrastructure changes.
 - **Resource limits** matter on this host. Preserve the existing JVM and .NET GC settings, CPU and memory limits, Kafka heap bounds, and RabbitMQ scheduler settings. Check the affected Compose file before changing them.
 
-Run these read-only checks from a repository checkout on the VM with the intended dev environment loaded. The bind mounts for [init-db.sh](init-db.sh) and [schema](schema) must resolve on the Docker host.
+Before starting dev dependencies, run the [read-only preflight](scripts/README.md) on the VM. Use the active dev directory and select only the services needed. For manual inspection from a repository checkout on the VM, load the intended dev environment first. The bind mounts for [init-db.sh](init-db.sh) and [schema](schema) must resolve on the Docker host.
 
 ```sh
 docker context show
