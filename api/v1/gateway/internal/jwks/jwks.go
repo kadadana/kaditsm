@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ type JSONWebKey struct {
 	Kty string `json:"kty"`
 	Kid string `json:"kid"`
 	Use string `json:"use"`
+	Alg string `json:"alg"`
 	N   string `json:"n"`
 	E   string `json:"e"`
 }
@@ -28,20 +30,23 @@ type JSONWebKeySet struct {
 
 type TokenClaims struct {
 	jwt.RegisteredClaims
-	SessionID string `json:"session_id,omitempty"`
-	IsRevoked bool   `json:"is_revoked,omitempty"`
+	TenantID  string `json:"tenant_id"`
+	Role      string `json:"role"`
+	IsRevoked *bool  `json:"is_revoked,omitempty"`
 }
 
 type KeyManager struct {
+	issuer     string
 	jwksURL    string
 	httpClient *http.Client
 	keys       map[string]*rsa.PublicKey
 	mu         sync.RWMutex
 }
 
-func NewKeyManager(jwksURL string) (*KeyManager, error) {
+func NewKeyManager(jwksURL, issuer string) (*KeyManager, error) {
 	km := &KeyManager{
 		jwksURL: jwksURL,
+		issuer:  issuer,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Second,
 		},
@@ -49,7 +54,7 @@ func NewKeyManager(jwksURL string) (*KeyManager, error) {
 	}
 
 	if err := km.RefreshKeys(); err != nil {
-		return nil, fmt.Errorf("initial jwks fetch failed: %w", err)
+		return km, fmt.Errorf("initial jwks fetch failed: %w", err)
 	}
 
 	return km, nil
@@ -73,7 +78,7 @@ func (km *KeyManager) RefreshKeys() error {
 
 	newKeys := make(map[string]*rsa.PublicKey)
 	for _, key := range jwks.Keys {
-		if key.Kty == "RSA" {
+		if key.Kty == "RSA" && key.Kid != "" && (key.Use == "" || key.Use == "sig") && (key.Alg == "" || key.Alg == "RS256") {
 			pubKey, err := parseRSAPublicKey(key.N, key.E)
 			if err != nil {
 				continue
@@ -82,6 +87,9 @@ func (km *KeyManager) RefreshKeys() error {
 		}
 	}
 
+	if len(newKeys) == 0 {
+		return errors.New("no usable JWKS signing keys")
+	}
 	km.mu.Lock()
 	km.keys = newKeys
 	km.mu.Unlock()
@@ -91,10 +99,6 @@ func (km *KeyManager) RefreshKeys() error {
 
 func (km *KeyManager) ValidateToken(tokenString string) (*TokenClaims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &TokenClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodRSA); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-
 		kidRaw, ok := token.Header["kid"]
 		if !ok {
 			return nil, errors.New("missing kid in token header")
@@ -122,14 +126,15 @@ func (km *KeyManager) ValidateToken(tokenString string) (*TokenClaims, error) {
 		}
 
 		return pubKey, nil
-	})
+	}, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer(km.issuer), jwt.WithExpirationRequired())
 
 	if err != nil {
 		return nil, fmt.Errorf("token validation failed: %w", err)
 	}
 
 	claims, ok := token.Claims.(*TokenClaims)
-	if !ok || !token.Valid {
+	if !ok || !token.Valid || claims.IsRevoked != nil || strings.TrimSpace(claims.Subject) == "" ||
+		strings.TrimSpace(claims.ID) == "" || strings.TrimSpace(claims.TenantID) == "" || strings.TrimSpace(claims.Role) == "" {
 		return nil, errors.New("invalid token claims")
 	}
 

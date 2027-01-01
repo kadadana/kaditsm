@@ -25,7 +25,7 @@ func main() {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
 
-	keyManager, err := jwks.NewKeyManager(cfg.JwksURL)
+	keyManager, err := jwks.NewKeyManager(cfg.JwksURL, cfg.JWTIssuer)
 	if err != nil {
 		log.Printf("Warning: Failed to fetch initial JWKS: %v (will retry on incoming requests)", err)
 	}
@@ -37,23 +37,9 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	consumer, err := mq.NewBlacklistConsumer(
-		cfg.RabbitMQURL(),
-		cfg.RabbitMQExchange,
-		cfg.RabbitMQRoutingKey,
-		cfg.RabbitMQQueue,
-		blacklistService,
-	)
-	if err != nil {
-		log.Printf("Warning: RabbitMQ consumer connection failed: %v", err)
-	} else {
-		defer consumer.Close()
-		if err := consumer.Start(ctx); err != nil {
-			log.Printf("Failed to start RabbitMQ consumer: %v", err)
-		}
-	}
+	go consumeRevocations(ctx, cfg, blacklistService)
 
-	routes, err := config.LoadRoutes("routes.json")
+	routes, err := config.LoadRoutes(cfg.RoutesFilePath)
 	if err != nil {
 		log.Fatalf("Failed to load routes: %v", err)
 	}
@@ -110,4 +96,22 @@ func main() {
 	}
 
 	log.Println("API Gateway stopped.")
+}
+
+func consumeRevocations(ctx context.Context, cfg *config.Config, service *blacklist.BlacklistService) {
+	for ctx.Err() == nil {
+		consumer, err := mq.NewBlacklistConsumer(cfg.RabbitMQURL(), cfg.RabbitMQExchange, cfg.RabbitMQRoutingKey, cfg.RabbitMQQueue, service)
+		if err == nil {
+			err = consumer.Consume(ctx)
+			consumer.Close()
+		}
+		if err != nil {
+			log.Print("[RabbitMQ] Revocation consumer unavailable, retrying in 5 seconds")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
 }

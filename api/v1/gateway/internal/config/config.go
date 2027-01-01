@@ -10,6 +10,7 @@ import (
 type Config struct {
 	Port               string
 	JwksURL            string
+	JWTIssuer          string
 	RedisAddr          string
 	RabbitMQHost       string
 	RabbitMQPort       string
@@ -24,6 +25,7 @@ type Config struct {
 func Load() (*Config, error) {
 	cfg := &Config{
 		Port:               getEnv("PORT", "8081"),
+		JWTIssuer:          getEnv("JWT_ISSUER", ""),
 		JwksURL:            getEnv("JWKS_URL", ""),
 		RedisAddr:          getEnv("REDIS_ADDR", "gateway-redis:6379"),
 		RabbitMQHost:       getEnv("RABBITMQ_HOST", "kaditsm-rabbitmq"),
@@ -36,6 +38,9 @@ func Load() (*Config, error) {
 		RoutesFilePath:     getEnv("ROUTES_FILE_PATH", "routes.json"),
 	}
 
+	if cfg.JwksURL == "" || cfg.JWTIssuer == "" {
+		return nil, fmt.Errorf("JWKS_URL and JWT_ISSUER are required")
+	}
 	return cfg, nil
 }
 

@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"gateway/internal/middleware"
 )
 
 type Route struct {
@@ -23,7 +25,26 @@ func NewRoute(prefix string, target string, stripPath bool) (*Route, error) {
 		return nil, fmt.Errorf("invalid target url: %w", err)
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(parsedURL)
+	proxy := &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
+		// Rewrite runs after hop-by-hop headers have been removed.
+		req.SetURL(parsedURL)
+		req.SetXForwarded()
+		if stripPath {
+			suffix := strings.TrimPrefix(req.In.URL.Path, prefix)
+			req.Out.URL.Path = strings.TrimSuffix(parsedURL.Path, "/") + suffix
+			if req.Out.URL.Path == "" {
+				req.Out.URL.Path = "/"
+			}
+			req.Out.URL.RawPath = ""
+		}
+		for _, key := range []string{"X-User-Id", "X-Tenant-Id", "X-Role", "X-User-Role"} {
+			req.Out.Header.Del(key)
+		}
+		if id, ok := middleware.GetIdentityID(req.In.Context()); ok {
+			req.Out.Header.Set("X-User-Id", id)
+			req.Out.Header.Set("Authorization", req.In.Header.Get("Authorization"))
+		}
+	}}
 
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, `{"error":"bad gateway: downstream service unavailable"}`, http.StatusBadGateway)
@@ -38,14 +59,6 @@ func NewRoute(prefix string, target string, stripPath bool) (*Route, error) {
 }
 
 func (r *Route) Forward(w http.ResponseWriter, req *http.Request) {
-	if r.StripPath {
-		req.URL.Path = strings.TrimPrefix(req.URL.Path, r.Prefix)
-		if !strings.HasPrefix(req.URL.Path, "/") {
-			req.URL.Path = "/" + req.URL.Path
-		}
-	}
-
-	req.Host = r.TargetURL.Host
 	r.Proxy.ServeHTTP(w, req)
 }
 
@@ -83,7 +96,7 @@ func (rt *Router) Match(path string) (*Route, bool) {
 	defer rt.mu.RUnlock()
 
 	for _, route := range rt.routes {
-		if strings.HasPrefix(path, route.Prefix) {
+		if path == route.Prefix || strings.HasPrefix(path, route.Prefix+"/") {
 			return route, true
 		}
 	}

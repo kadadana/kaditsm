@@ -32,6 +32,7 @@ jobs:
           COMPOSE_DOCKER_CLI_BUILD: 1
           PORT: ${{ vars.PORT }}
           REDIS_PORT: ${{ vars.REDIS_PORT }}
+          JWT_ISSUER: ${{ vars.JWT_ISSUER }}
           JWKS_URL: ${{ vars.JWKS_URL }}
           RABBITMQ_HOST: ${{ vars.RABBITMQ_HOST }}
           RABBITMQ_PORT: ${{ vars.RABBITMQ_PORT }}

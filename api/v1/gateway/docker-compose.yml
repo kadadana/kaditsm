@@ -32,6 +32,7 @@ services:
       - "${PORT}:8080"
     environment:
       PORT: 8080
+      JWT_ISSUER: ${JWT_ISSUER}
       JWKS_URL: ${JWKS_URL}
       REDIS_ADDR: gateway-redis:6379
       RABBITMQ_HOST: ${RABBITMQ_HOST}
