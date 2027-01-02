@@ -15,7 +15,21 @@ internal sealed class IdentityCreatedConsumer(
     ILogger<IdentityCreatedConsumer> logger) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    protected override Task ExecuteAsync(CancellationToken ct) => Task.Run(() => RunAsync(ct), ct);
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await RunAsync(ct);
+            }
+            catch (KafkaException ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Kafka error {Code}. Rejoining the group in 5s.", ex.Error.Code);
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            }
+        }
+    }
 
     private async Task RunAsync(CancellationToken ct)
     {
@@ -25,6 +39,7 @@ internal sealed class IdentityCreatedConsumer(
         {
             BootstrapServers = o.BootstrapServers,
             GroupId = o.GroupId,
+            AllowAutoCreateTopics = true,
             AutoOffsetReset = AutoOffsetReset.Earliest,
             EnableAutoCommit = false
         };
@@ -36,21 +51,13 @@ internal sealed class IdentityCreatedConsumer(
         {
             while (!ct.IsCancellationRequested)
             {
-                ConsumeResult<string, string> result;
-                try
-                {
-                    result = consumer.Consume(ct);
-                }
-                catch (ConsumeException ex)
-                {
-                    logger.LogError(ex, "Kafka consume error");
-                    continue;
-                }
-
+                var result = consumer.Consume(ct);
                 var evt = Deserialize(result.Message.Value);
 
                 if (evt is not null)
                     await HandleWithRetryAsync(evt, ct);
+                else
+                    logger.LogWarning("Skipping invalid identity event at {Offset}", result.TopicPartitionOffset);
 
                 consumer.Commit(result);
             }
@@ -62,18 +69,28 @@ internal sealed class IdentityCreatedConsumer(
         }
     }
 
-    private IdentityCreatedEvent? Deserialize(string json)
+    private static IdentityCreatedEvent? Deserialize(string? json)
     {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+
         try
         {
             var evt = JsonSerializer.Deserialize<IdentityCreatedEvent>(json, Json);
-            if (evt is null || evt.IdentityId == Guid.Empty || evt.TenantId == Guid.Empty)
-                throw new JsonException("Missing required fields.");
-            return evt;
+            if (evt is null || evt.EventId == Guid.Empty || evt.OccurredAt == default
+                || evt.IdentityId == Guid.Empty || evt.TenantId == Guid.Empty
+                || string.IsNullOrWhiteSpace(evt.Email) || evt.Email.IndexOf('@') < 1)
+                return null;
+
+            var name = string.IsNullOrWhiteSpace(evt.DisplayName)
+                ? evt.Email.Split('@')[0].Trim()
+                : evt.DisplayName.Trim();
+            return name.Length is > 0 and <= 100 && !name.Contains('\0')
+                ? evt with { DisplayName = name }
+                : null;
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            logger.LogError(ex, "Skipping malformed identity.created message: {Payload}", json);
             return null;
         }
     }
@@ -87,13 +104,9 @@ internal sealed class IdentityCreatedConsumer(
                 using var scope = scopes.CreateScope();
                 scope.ServiceProvider.GetRequiredService<TenantContext>().Set(evt.TenantId);
 
-                var name = !string.IsNullOrWhiteSpace(evt.DisplayName)
-                    ? evt.DisplayName
-                    : evt.Email.Split('@')[0];
-
                 await scope.ServiceProvider
                     .GetRequiredService<IUserProfileService>()
-                    .EnsureCreatedAsync(evt.IdentityId, evt.TenantId, name, ct);
+                    .EnsureCreatedAsync(evt.IdentityId, evt.TenantId, evt.DisplayName!, ct);
 
                 return;
             }

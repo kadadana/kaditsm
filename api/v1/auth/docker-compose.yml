@@ -101,6 +101,7 @@ services:
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: WARN
       PORT: 8080
       DB_HOST: auth-postgres
+      KAFKA_BOOTSTRAP_SERVERS: user-kafka:9092
       DB_PORT: 5432
       DB_NAME: auth_db
       DB_USER: ${DB_USER}
