@@ -1,0 +1,45 @@
+name: Deploy Permission Service
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "api/v1/permission/**"
+      - "schema/schema.zed"
+      - ".github/workflows/deploy-permission.yml"
+  workflow_dispatch:
+    inputs:
+      rollback_image:
+        description: "Restore the saved Permission image. Enter its full sha256 ID after checking schema compatibility."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    environment: permission-prod
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release and verify Permission
+        env:
+          DOCKER_BUILDKIT: 1
+          JWT_ISSUER: ${{ vars.JWT_ISSUER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          PERMISSION_PASSWORD: ${{ secrets.PERMISSION_PASSWORD }}
+          SPICE_PASSWORD: ${{ secrets.SPICE_PASSWORD }}
+          SPICE_TOKEN: ${{ secrets.SPICE_TOKEN }}
+          ROLLBACK_IMAGE: ${{ inputs.rollback_image }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 scripts/production.py rollback permission
+          else
+            docker network inspect kaditsm-network >/dev/null
+            python3 scripts/production.py deploy permission
+          fi

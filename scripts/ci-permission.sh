@@ -3,9 +3,13 @@ set -euo pipefail
 
 # Run from api/v1/permission on a disposable Linux runner only.
 if [[ ${RUNNER_ENVIRONMENT:-} != github-hosted || ${GITHUB_EVENT_NAME:-} != pull_request ||
+      ${DOTNET_ENVIRONMENT:-} != Development ||
+      ${Ports__Rest:-} != 8085 || ${Ports__Grpc:-} != 9085 ||
+      ${Jwt__Issuer:-} != kaditsm-ci || ${Jwt__Audience:-} != kaditsm-api ||
+      ${Jwt__JwksUrl:-} != http://127.0.0.1:18080/.well-known/jwks.json ||
       $SpiceDb__Endpoint != 127.0.0.1:50051 ||
       $ConnectionStrings__Permission != 'Host=127.0.0.1;Database=ci;Username=ci;Password=ci' ]]; then
-  echo 'Expected a hosted PR runner with the CI database and SpiceDB.' >&2
+  echo 'Expected a hosted PR runner with the CI host, loopback test issuer, database and SpiceDB.' >&2
   exit 1
 fi
 

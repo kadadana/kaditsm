@@ -8,9 +8,13 @@ using PermissionService.Api.Rest;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Protocols;
+using Microsoft.EntityFrameworkCore;
+using PermissionService.Domain;
 
 
-Env.NoClobber().TraversePath().Load();
+if (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") == "Development" ||
+    Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development")
+    Env.NoClobber().TraversePath().Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,9 +31,28 @@ var audience = jwt["Audience"];
 if (string.IsNullOrWhiteSpace(audience) && !builder.Environment.IsDevelopment())
     throw new InvalidOperationException("Missing config: Jwt:Audience");
 
+var authUrl = builder.Configuration["Auth:BaseUrl"];
+if (string.IsNullOrWhiteSpace(authUrl) && !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException("Missing config: Auth:BaseUrl");
+if (!string.IsNullOrWhiteSpace(authUrl))
+{
+    builder.Services.AddHttpClient("Auth", client =>
+    {
+        client.BaseAddress = new Uri(authUrl);
+        client.Timeout = TimeSpan.FromSeconds(4);
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    });
+}
+
 var jwks = new ConfigurationManager<JsonWebKeySet>(
     Req("JwksUrl"), new JwksRetriever(),
-    new HttpDocumentRetriever { RequireHttps = !builder.Environment.IsDevelopment() });
+    new HttpDocumentRetriever
+    {
+        RequireHttps = jwt.GetValue("RequireHttpsMetadata", !builder.Environment.IsDevelopment())
+    });
 
 
 builder.WebHost.ConfigureKestrel(o =>
@@ -55,6 +78,8 @@ builder.Services
     .AddJwtBearer(o =>
     {
         o.MapInboundClaims = false;
+        if (!string.IsNullOrWhiteSpace(authUrl))
+            o.Events.OnTokenValidated = AuthSession.ValidateAsync;
         o.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -76,11 +101,39 @@ builder.Services
     });
 
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy("ManagementApi", p => p.RequireAuthenticatedUser().RequireClaim("sub"));
+    .AddPolicy("ManagementApi", p => p.RequireAuthenticatedUser().RequireAssertion(ctx =>
+        Guid.TryParse(ctx.User.FindFirst("sub")?.Value, out var subject) && subject != Guid.Empty &&
+        Guid.TryParse(ctx.User.FindFirst("tenant_id")?.Value, out var tenant) && tenant != Guid.Empty &&
+        !string.IsNullOrWhiteSpace(ctx.User.FindFirst("jti")?.Value) &&
+        !string.IsNullOrWhiteSpace(ctx.User.FindFirst("role")?.Value) &&
+        !ctx.User.HasClaim(c => c.Type == "is_revoked")));
 
 var app = builder.Build();
 
-app.MapGet("/health", () => "ok").RequireHost($"*:{restPort}");
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<PermissionDb>().Database.MigrateAsync();
+}
+
+app.MapGet("/health", async (PermissionDb db, IPermissionStore store, CancellationToken ct) =>
+{
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    timeout.CancelAfter(TimeSpan.FromSeconds(4));
+    try
+    {
+        await db.Roles.AnyAsync(timeout.Token);
+        // Either decision proves SpiceDB can evaluate the installed schema.
+        await store.CheckAsync(new ObjectRef("platform", "main"), "administer",
+            new SubjectRef(new ObjectRef("user", "health")), ConsistencyToken.Full, timeout.Token);
+        return Results.Text("ok");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning("Permission dependency check failed ({ErrorType})", ex.GetType().Name);
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireHost($"*:{restPort}");
 app.MapGrpcService<PermissionCheckService>().RequireHost($"*:{grpcPort}");
 app.UseExceptionHandler();
 app.UseAuthentication();

@@ -1,0 +1,8 @@
+**
+!src/
+!src/**
+**/bin
+**/obj
+**/.env*
+**/Properties/launchSettings.json
+**/appsettings.Development.json

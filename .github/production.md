@@ -11,6 +11,7 @@ Match the merged commit to every triggered Deploy workflow. Each job uses the se
 | Project | `/actuator/health` 200 | `/projects` 401 |
 | Tenant | `/health` 200 | `/00000000-0000-0000-0000-000000000000` 401 |
 | User | `/health` 200 | `/users/me` 401 |
+| Permission | `/health` 200 | `/v1/roles` 401 |
 
 The probes use the published loopback ports without credentials. A 401 checks the authentication boundary. It does not cover authenticated requests, tenant isolation or event delivery.
 
@@ -20,9 +21,13 @@ Session rotation uses a conditional database update. Older Auth images checked R
 
 After an Auth or User provisioning release, verify the [profile delivery checks](../api/v1/user/README.md) with read-only queries. Keep the outbox and User schema intact on rollback. Older Auth images do not enqueue registrations, so prefer a forward fix to avoid a gap in profile coverage.
 
+For [Permission](../api/v1/permission/README.md), verify only `127.0.0.1:8085` is published. Confirm that the migration and schema jobs exited successfully. Health queries the role table and checks the platform permission in SpiceDB. Verify gRPC separately from a trusted internal client using an unassigned test subject and a fully consistent read. Never seed administrators as a smoke test. An image rollback preserves both databases and the SpiceDB schema. On the first deployment there is no previous image. Stop only the affected application if necessary and fix forward.
+
+Before restoring an Auth image, verify it issues `kaditsm-api` access tokens on login and refresh. Earlier images leave Permission REST unavailable to new sessions even when both HTTP health probes pass. The hosted session contract verifies authenticated reads and logout against the current Auth image sources.
+
 ## Monitor and investigate
 
-[Production health](workflows/production-health.yml) runs hourly at minute 17 UTC and accepts manual runs on `main`. It checks all five applications, reports each failure and fails the job if any check fails. Use Actions run history and account notification preferences for alerts. Check the runner separately if runs stay queued. A VM outage also takes this monitor offline.
+[Production health](workflows/production-health.yml) runs hourly at minute 17 UTC and accepts manual runs on `main`. It checks all six applications, reports each failure and fails the job if any check fails. Use Actions run history and account notification preferences for alerts. Check the runner separately if runs stay queued. A VM outage also takes this monitor offline.
 
 From a trusted checkout on the VM, run `python3 scripts/production.py check` or append a service name. Confirm the Docker context first. Investigate only the affected container. For example, use `docker logs --since 10m --tail 100 tenant-service` privately. Redact credentials and personal data before sharing any excerpt. Never publish raw logs or environment dumps.
 

@@ -18,7 +18,7 @@ KadITSM is a solo learning project for building a multi-tenant project and issue
 5. Resolve review requests and failed checks. Merge when the acceptance criteria are met, relevant tests pass, and required reviews and checks are satisfied.
 6. Verify the merge, issue closure, and **Done** status. For each triggered deployment, check the workflow result, service health, and a relevant smoke test. Report deployment failures separately from merge results.
 
-**Deployment triggers.** The `deploy-*.yml` workflows in [.github/workflows](.github/workflows) run on a self-hosted runner after pushes to `main` that touch `api/v1/<service>/**` or `.github/workflows/deploy-<service>.yml`. Even a comment in a service directory can trigger production deployment. The deploy jobs build and wait for health checks. Run tests before merging.
+**Deployment triggers.** The `deploy-*.yml` workflows in [.github/workflows](.github/workflows) run on a self-hosted runner after pushes to `main` that touch `api/v1/<service>/**` or `.github/workflows/deploy-<service>.yml`. Changes to `schema/schema.zed` also deploy Permission. Even a comment in a service directory can trigger production deployment. The deploy jobs build and wait for health checks. Run tests before merging.
 
 **Pull request checks.** [PR validation](.github/workflows/pr-checks.yml) runs all six services and development tooling on GitHub-hosted runners. Require a successful `KadITSM CI` result on the current PR revision before merging. Keep this check name stable and run the workflow on every PR to `main`. See [CI coverage and runner boundaries](.github/ci.md).
 
@@ -79,6 +79,6 @@ Run each command from its service directory. On Windows use `.\mvnw.cmd` for Mav
 | `api/v1/tenant` | `dotnet build TenantService.csproj` | Check the affected HTTP endpoints separately. |
 | `api/v1/user` | `dotnet build UserService.slnx` | Verify tenant filtering on profile changes. |
 | `api/v1/project` | `.\mvnw.cmd clean package` | Provide a dev database and JWT configuration. |
-| `api/v1/permission` | `dotnet build PermissionService.slnx` and `dotnet test PermissionService.slnx` | Integration tests require SpiceDB and a migrated permission database. Start `dotnet run --project src/Host` on the test machine for gRPC checks on `localhost:9085`. |
+| `api/v1/permission` | `dotnet build PermissionService.slnx` and `dotnet test PermissionService.slnx` | Follow the [integration test setup](api/v1/permission/README.md) with disposable data, a fresh Development host on ports 8085 and 9085, and port 18080 free for the test issuer. |
 
 Use `/actuator/health` for Spring Boot and `/health` for Go and .NET. Preserve each API's error format. Auth, user, and permission REST use problem details. Project uses `error`, tenant uses `message`, gateway uses `http.Error`, and permission gRPC maps exceptions to status codes.
