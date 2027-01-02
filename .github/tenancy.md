@@ -15,9 +15,11 @@ Registration currently accepts a caller-selected nonempty tenant ID. Auth signs 
 
 Project stores a globally unique key, an owner identity and memberships keyed by project and identity. It checks the presence of a tenant claim but does not store a project tenant or validate the tenant of a member being added. An administrator can therefore grant access across tenants. Permission's project relations describe allowed actions and do not establish tenant ownership.
 
-## Proposed mapping for tenant-only projects
+## Approved policies pending implementation
 
-Before changing stored data, confirm the admission policy and whether external members are supported. If projects are tenant-only, derive the tenant of new projects from the verified creator. For existing projects, resolve the owner's tenant through an authorized identity service contract. Check each member against that tenant. Flag missing owners, unresolved identities and conflicting memberships for owner review. Never infer a tenant from the first reader, a client header or a project key.
+Joining an existing tenant requires approval by an administrator of that tenant ([#129](https://github.com/kadadana/kaditsm/issues/129)). A user from another tenant can join a project by accepting an explicit invitation ([#130](https://github.com/kadadana/kaditsm/issues/130)). An accepted invitation grants only the assigned project role and leaves the home tenant unchanged. Neither policy is enforced by the current membership checks.
+
+Derive the tenant of new projects from the verified creator. For existing projects, resolve the owner's tenant through an authorized identity service contract. Check each member against that tenant. Flag missing owners, unresolved identities and external memberships without invitation evidence for owner review. Never infer a tenant from the first reader, a client header or a project key.
 
 Preserve existing IDs and globally unique keys. Inventory each environment again before rollout. Use an additive Flyway migration, reconcile existing rows and verify membership counts before enforcing a required tenant. Check the tenant on every project read and write and validate membership additions against an authoritative service. Keep ambiguous rows inaccessible pending review. A downgrade to membership-only checks could restore cross-tenant access, so prefer a forward fix.
 

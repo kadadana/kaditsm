@@ -8,6 +8,18 @@ import production
 
 class ProductionChecks(unittest.TestCase):
     @patch("production.docker")
+    def test_permission_allows_only_loopback_rest(self, docker):
+        prefix = "permission permission-service healthy sha256:1 "
+        rest = [{"HostIp": "127.0.0.1", "HostPort": "8085"}]
+        docker.return_value = prefix + json.dumps({"8085/tcp": rest, "9085/tcp": None})
+        self.assertEqual(production.inspect_app("permission"), ("sha256:1", 8085))
+        for ports in [{}, {"8085/tcp": rest, "9085/tcp": rest},
+                      {"8085/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8085"}]}]:
+            docker.return_value = prefix + json.dumps(ports)
+            with self.assertRaises(ValueError):
+                production.inspect_app("permission")
+
+    @patch("production.docker")
     def test_only_accepts_the_expected_healthy_compose_app(self, docker):
         ports = json.dumps({"8082/tcp": [{"HostIp": "0.0.0.0", "HostPort": "18082"}]})
         docker.return_value = f"tenant tenant-service healthy sha256:1 {ports}"
@@ -40,7 +52,7 @@ class ProductionChecks(unittest.TestCase):
         response.read.return_value = b'{"keys":[{"kty":"RSA"}]}'
         production.probe(8080, "/.well-known/jwks.json", 200)
 
-    @patch("production.verify", side_effect=[ValueError("unhealthy"), "id", "id", "id", "id"])
+    @patch("production.verify", side_effect=[ValueError("unhealthy")] + ["id"] * (len(production.PROBES) - 1))
     @patch("sys.argv", ["production.py", "check"])
     @patch("sys.stderr")
     def test_monitor_reports_failure_and_continues(self, stderr, verify):

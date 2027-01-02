@@ -12,6 +12,7 @@ import urllib.request
 from session_contract import check_sessions
 from profile_contract import check_profiles
 from tenant_contract import check_tenants
+from production import verify
 
 
 def docker(*args):
@@ -132,6 +133,29 @@ def profiles(auth, user, project):
         subprocess.run(["docker", "rm", "-f", "user-ci", "project-ci", kafka], timeout=30)
 
 
+@contextmanager
+def permission_stack():
+    # Use the production Compose contract with a disposable bridge and a local Auth JVM.
+    docker("network", "create", "kaditsm-network")
+    env = dict(os.environ, POSTGRES_PASSWORD="ci-bootstrap", PERMISSION_PASSWORD="ci-permission",
+               SPICE_PASSWORD="ci-spice", SPICE_TOKEN="ci-spicedb")
+    del env["JWT_PRIVATE_KEY"]
+    compose = ["docker", "compose", "-p", "permission", "-f", "../permission/docker-compose.yml", "-f", "-"]
+    auth = "http://host.docker.internal:18080"
+    override = json.dumps({"services": {"permission-service": {
+        "extra_hosts": ["host.docker.internal:host-gateway"],
+        "environment": {"Auth__BaseUrl": auth, "Jwt__JwksUrl": auth + "/.well-known/jwks.json"}
+    }}})
+    try:
+        for build in (["--build"], []):
+            subprocess.run([*compose, "up", "-d", *build, "--wait", "--wait-timeout", "180",
+                            "permission-service"], input=override, text=True, env=env, check=True)
+            verify("permission")
+        yield "http://127.0.0.1:8085"
+    finally:
+        subprocess.run([*compose, "down", "-v"], input=override, text=True, env=env, timeout=90)
+
+
 def main():
     if (os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_EVENT_NAME") != "pull_request"
             or os.getenv("DB_HOST") != "127.0.0.1" or os.getenv("DB_NAME") != "ci"):
@@ -160,10 +184,11 @@ def main():
             auth_env = dict(os.environ, PORT="18080", KAFKA_BOOTSTRAP_SERVERS="127.0.0.1:9092",
                             SPRING_MAIN_LAZY_INITIALIZATION="true")
             with serve(["java", "-jar", str(jar)], auth_env, auth + "/actuator/health"):
-                with serve([binary], env, gateway + "/health"), profiles(auth, user, project) as callbacks:
+                with (serve([binary], env, gateway + "/health"), permission_stack() as permission,
+                      profiles(auth, user, project) as callbacks):
                     check_profiles(gateway, *callbacks)
                     check_tenants(gateway, auth, user, project)
-                    check_sessions(gateway, env["JWT_ISSUER"], check_delivery)
+                    check_sessions(gateway, env["JWT_ISSUER"], check_delivery, permission=permission)
         finally:
             docker("rm", "-f", "gateway-redis-ci")
 

@@ -67,6 +67,8 @@ The single Auth instance reads up to 25 committed rows every two seconds. It sen
 
 ## Token Lifecycle
 
+Login and refresh issue RS256 access tokens with audience `kaditsm-api`. Refresh tokens have no API audience. Permission requires this audience and rejects access tokens issued before the change. Renew the session before using Permission.
+
 ```mermaid
 flowchart TB
     Login["Login: POST /sessions"] --> Issue["Tokens issued: access + refresh token"]

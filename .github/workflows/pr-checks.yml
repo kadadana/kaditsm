@@ -178,6 +178,7 @@ jobs:
           SpiceDb__Endpoint: 127.0.0.1:50051
           SpiceDb__Token: ci-spicedb
           Jwt__Issuer: kaditsm-ci
+          Jwt__Audience: kaditsm-api
           Jwt__JwksUrl: http://127.0.0.1:18080/.well-known/jwks.json
         run: bash ../../../scripts/ci-permission.sh
       - name: Verify production Docker builds without deploying

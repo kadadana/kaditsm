@@ -9,7 +9,7 @@
 | java | Maven verification for Auth on Java 26 and Project on Java 21, Gateway sessions, Kafka profile provisioning and Docker builds |
 | dotnet | Release builds of Tenant, User and Permission, Permission integration tests with PostgreSQL, in-memory SpiceDB and the gRPC host, then Tenant and User image builds |
 
-The [Permission test script](../scripts/ci-permission.sh) runs only on hosted PR runners. It writes the checked-out schema to an ephemeral store, applies EF migrations, starts the host and waits for REST health before testing the gRPC endpoint. Inspect the first failing job for diagnostics. Re-run failed checks after fixing a runner or registry outage.
+The [Permission test script](../scripts/ci-permission.sh) runs only on hosted PR runners. It writes the checked-out schema to an ephemeral store, applies EF migrations and starts the host. A temporary issuer exercises REST assignment and revocation with immediate gRPC checks. The Auth job rehearses two Compose starts with PostgreSQL-backed SpiceDB, verifies the loopback-only publication and HTTP probes, then checks Permission REST with real login, refresh and revoked tokens.
 
 The [session check](../scripts/ci_sessions.py) runs Auth and Gateway on loopback with a temporary signing key, a disposable PostgreSQL database, two Redis instances and RabbitMQ. It registers synthetic identities, verifies login and tenant boundaries, races two refresh requests, then checks logout, message acknowledgement, Redis expiration and denial of revoked tokens.
 

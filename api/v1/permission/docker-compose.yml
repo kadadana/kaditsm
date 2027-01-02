@@ -1,0 +1,113 @@
+x-spice: &spice
+  image: authzed/spicedb@sha256:9ea6df2d3cca23ed63aa7205639cf6babaaf1dc9a264ffb1f50c6455658fd6ba
+  networks: [storage]
+  cpus: 0.75
+  mem_limit: 256m
+  environment: &spice-env
+    SPICEDB_DATASTORE_ENGINE: postgres
+    SPICEDB_DATASTORE_CONN_URI: postgres://spice_app:${SPICE_PASSWORD:?required}@permission-postgres:5432/spice_db?sslmode=disable
+    GOMEMLIMIT: 180MiB
+    GOMAXPROCS: "2"
+
+services:
+  permission-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    cpus: 0.75
+    mem_limit: 320m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      PERMISSION_PASSWORD: ${PERMISSION_PASSWORD:?required}
+      SPICE_PASSWORD: ${SPICE_PASSWORD:?required}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-permission.sql:ro
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *spice
+    command: migrate head
+    depends_on:
+      permission-postgres:
+        condition: service_healthy
+
+  spicedb:
+    <<: *spice
+    command: serve
+    restart: unless-stopped
+    environment:
+      <<: *spice-env
+      SPICEDB_GRPC_PRESHARED_KEY: ${SPICE_TOKEN:?required}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=localhost:50051"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+
+  schema:
+    image: authzed/zed@sha256:075810514ce2b5b494240b8015dd1ee686b47c00e238a5925eaf5f5fe3c8d02e
+    command: ["schema", "write", "/schema/schema.zed", "--endpoint", "spicedb:50051", "--insecure"]
+    environment:
+      ZED_TOKEN: ${SPICE_TOKEN:?required}
+    volumes:
+      - ../../../schema:/schema:ro
+    networks: [storage]
+    cpus: 0.5
+    mem_limit: 128m
+    depends_on:
+      spicedb:
+        condition: service_healthy
+
+  permission-service:
+    build: .
+    container_name: permission-service
+    restart: unless-stopped
+    cpus: 1
+    mem_limit: 320m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      DOTNET_gcServer: "0"
+      Ports__Rest: "8085"
+      Ports__Grpc: "9085"
+      ConnectionStrings__Permission: Host=permission-postgres;Database=permission_db;Username=permission_app;Password=${PERMISSION_PASSWORD:?required}
+      Database__MigrateOnStartup: "true"
+      SpiceDb__Endpoint: spicedb:50051
+      SpiceDb__Token: ${SPICE_TOKEN:?required}
+      Jwt__Issuer: ${JWT_ISSUER:?required}
+      Auth__BaseUrl: http://auth-service:8080
+      Jwt__Audience: kaditsm-api
+      Jwt__JwksUrl: http://auth-service:8080/.well-known/jwks.json
+      Jwt__RequireHttpsMetadata: "false"
+    ports:
+      - "127.0.0.1:8085:8085"
+    networks: [storage, kaditsm-network]
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8085/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+
+volumes:
+  data:
+
+networks:
+  storage:
+    internal: true
+  kaditsm-network:
+    external: true

@@ -42,7 +42,7 @@ def register(request, tenant_id=None):
     return account, identity
 
 
-def check_sessions(gateway, issuer, check_delivery, tenant=False):
+def check_sessions(gateway, issuer, check_delivery, tenant=False, permission=None):
     request = partial(gateway_request, gateway)
     request("GET", "auth/.well-known/jwks.json", [200])
     account, identity = register(request)
@@ -54,6 +54,9 @@ def check_sessions(gateway, issuer, check_delivery, tenant=False):
     request("GET", own, [401])
     request("GET", own, [401], token=refresh)
     request("GET", own, [200], token=access)
+    if permission:
+        api_request(permission, "GET", "v1/actions", [200], token=access)
+        api_request(permission, "GET", "v1/actions", [401], token=refresh)
     request("GET", "auth/identities/" + other["id"], [403], token=access)
     request("DELETE", "auth/identities/" + other["id"], [403], token=access)
     if tenant:
@@ -72,21 +75,29 @@ def check_sessions(gateway, issuer, check_delivery, tenant=False):
     previous = claims(access)
     replacement = claims(renewed["refreshToken"])
     for payload in [previous, current]:
+        if payload.get("aud") not in ("kaditsm-api", ["kaditsm-api"]):
+            raise RuntimeError("Unexpected access token audience")
         if (payload["iss"] != issuer or payload["sub"] != identity["id"]
                 or payload["tenant_id"] != identity["tenantId"] or payload["role"] != "member"
                 or payload["exp"] <= time.time() or not payload["jti"]):
             raise RuntimeError("Invalid access token claims")
+    if "aud" in replacement or "aud" in claims(refresh):
+        raise RuntimeError("Refresh tokens must not target the resource API")
     if (current["jti"] == previous["jti"] or replacement["jti"] == claims(refresh)["jti"]
             or replacement["exp"] != claims(refresh)["exp"]):
         raise RuntimeError("Unexpected token rotation or session lifetime")
     request("POST", "auth/sessions/tokens", [401], {"refreshToken": access})
     request("GET", own, [200], token=renewed["accessToken"])
+    if permission:
+        api_request(permission, "GET", "v1/actions", [200], token=renewed["accessToken"])
     print("PASS single-use refresh, claims and original session expiry", flush=True)
 
     logout = "auth/sessions/" + replacement["jti"]
     request("DELETE", logout, [401])
     request("DELETE", logout, [204], token=renewed["accessToken"])
     check_delivery(current, replacement)
+    if permission:
+        api_request(permission, "GET", "v1/actions", [401], token=renewed["accessToken"])
     request("POST", "auth/sessions/tokens", [401], {"refreshToken": renewed["refreshToken"]})
     _, error = request("GET", own, [401], token=renewed["accessToken"])
     if error.get("error") != "unauthorized: token revoked":

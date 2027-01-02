@@ -80,6 +80,7 @@ public class JwtTokenProviderAdapter implements TokenProviderPort {
                                 .issuer(issuer)
                                 .subject(refreshTokenEntity.getIdentityId().toString())
                                 .claims(extraClaims)
+                                .audience().add("kaditsm-api").and()
                                 .issuedAt(Date.from(now))
                                 .expiration(Date.from(accessExpiry))
                                 .signWith(jwksKeyProviderPort.getPrivateKey(), Jwts.SIG.RS256)

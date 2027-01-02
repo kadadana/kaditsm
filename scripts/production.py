@@ -16,6 +16,7 @@ PROBES = {
     "project": ("/actuator/health", "/projects", 401),
     "tenant": ("/health", "/00000000-0000-0000-0000-000000000000", 401),
     "user": ("/health", "/users/me", 401),
+    "permission": ("/health", "/v1/roles", 401),
 }
 
 
@@ -37,8 +38,14 @@ def inspect_app(app):
         raise ValueError("unexpected Compose project or service")
     if health != "healthy":
         raise ValueError(f"Docker health is {health}")
+    bindings = json.loads(ports)
+    if app == "permission":
+        published = {key: value for key, value in bindings.items() if value}
+        if published != {"8085/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8085"}]}:
+            raise ValueError("Permission must publish only loopback REST")
+        return image, 8085
     key = "8082/tcp" if app == "tenant" else "8080/tcp"
-    for binding in json.loads(ports).get(key) or []:
+    for binding in bindings.get(key) or []:
         if binding["HostIp"] in ("0.0.0.0", "127.0.0.1"):
             return image, int(binding["HostPort"])
     raise ValueError("missing loopback-accessible port")
