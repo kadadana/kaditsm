@@ -27,7 +27,7 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+if (app.Configuration.GetValue("Database:MigrateOnStartup", app.Environment.IsDevelopment()))
 {
     using var scope = app.Services.CreateScope();
     scope.ServiceProvider.GetRequiredService<UserDbContext>().Database.Migrate();

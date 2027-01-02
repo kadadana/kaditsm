@@ -10,6 +10,7 @@ import time
 import urllib.request
 
 from session_contract import check_sessions
+from profile_contract import check_profiles
 
 
 def docker(*args):
@@ -65,20 +66,76 @@ def check_delivery(access, refresh):
         raise RuntimeError("Expected a live consumer and no pending deliveries")
 
 
+@contextmanager
+def profiles(auth, user):
+    postgres = os.environ["CI_POSTGRES"]
+    kafka = "profile-kafka-ci"
+    topic = "identity.created"
+
+    def query(sql):
+        return docker("exec", postgres, "psql", "-XAt", "-U", "ci", "-d", "ci", "-c", sql)
+
+    def recover():
+        time.sleep(8)  # Allow at least one failed delivery before making Kafka reachable.
+        pending = set(query("SELECT event_id FROM identity_created_outbox").splitlines())
+        if len(pending) != 2:
+            raise RuntimeError("Expected two pending events")
+        docker("run", "-d", "--rm", "--name", kafka, "-p", "127.0.0.1:9092:9092", "apache/kafka:3.9.0")
+        return pending
+
+    def records(tool, *args, data=None):
+        return subprocess.run(
+            ["docker", "exec", "-i", kafka, f"/opt/kafka/bin/kafka-console-{tool}.sh",
+             "--bootstrap-server", "localhost:9092", "--topic", topic, *args],
+            text=True, input=data, capture_output=True, timeout=60, check=True).stdout
+
+    query("CREATE DATABASE profiles")
+    subprocess.run(["docker", "pull", "apache/kafka:3.9.0"], check=True)
+    subprocess.run(["docker", "build", "-t", "user-ci", "../user"], check=True)
+    docker("run", "-d", "--rm", "--name", "user-ci", "--network", "host",
+           "-e", "ASPNETCORE_URLS=" + user, "-e", "Database__MigrateOnStartup=true",
+           "-e", "ConnectionStrings__UserDb=Host=127.0.0.1;Database=profiles;Username=ci;Password=ci",
+           "-e", "Jwt__Issuer=" + os.environ["JWT_ISSUER"],
+           "-e", "Jwt__JwksUrl=" + auth + "/.well-known/jwks.json",
+           "-e", "Jwt__RequireHttpsMetadata=false", "-e", "Kafka__BootstrapServers=127.0.0.1:9092",
+           "user-ci")
+    try:
+        for _ in range(60):
+            try:
+                with urllib.request.urlopen(user + "/health", timeout=2):
+                    break
+            except OSError:
+                time.sleep(1)
+        else:
+            raise RuntimeError("User failed to start")
+        yield recover, lambda: records("consumer", "--from-beginning", "--max-messages", "2",
+                                       "--timeout-ms", "20000"), lambda data: records("producer", data=data)
+        for _ in range(30):
+            if query("SELECT count(*) FROM identity_created_outbox") == "0":
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Expected an empty outbox after delivery")
+    finally:
+        subprocess.run(["docker", "rm", "-f", "user-ci", kafka], timeout=30)
+
+
 def main():
     if (os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_EVENT_NAME") != "pull_request"
             or os.getenv("DB_HOST") != "127.0.0.1" or os.getenv("DB_NAME") != "ci"):
         raise SystemExit("Expected a disposable hosted Auth check")
     auth = "http://127.0.0.1:18080"
     gateway = "http://127.0.0.1:18081"
+    user = "http://127.0.0.1:18083"
     with tempfile.TemporaryDirectory() as tmp:
         binary = str(Path(tmp) / "gateway")
         subprocess.run(["go", "build", "-o", binary, "./cmd/gateway"], cwd="../gateway", check=True)
         routes = json.loads(Path("../gateway/routes.json").read_text())
-        route = next(r for r in routes if r["path_prefix"] == "/api/v1/auth")
-        route["target_url"] = auth
+        for route in routes:
+            route["target_url"] = (route["target_url"].replace("http://auth-service:8080", auth)
+                                  .replace("http://user-service:8080", user))
         config = Path(tmp) / "routes.json"
-        config.write_text(json.dumps([route]))
+        config.write_text(json.dumps(routes))
         env = dict(os.environ, PORT="18081", JWKS_URL=auth + "/.well-known/jwks.json",
                    ROUTES_FILE_PATH=str(config), REDIS_ADDR="127.0.0.1:6380",
                    RABBITMQ_USER="ci", RABBITMQ_PASS="ci")
@@ -86,8 +143,11 @@ def main():
         docker("run", "-d", "--rm", "--name", "gateway-redis-ci", "-p", "127.0.0.1:6380:6379", "redis:7-alpine")
         try:
             jar, = Path("target").glob("*.jar")
-            with serve(["java", "-jar", str(jar)], dict(os.environ, PORT="18080"), auth + "/actuator/health"):
-                with serve([binary], env, gateway + "/health"):
+            auth_env = dict(os.environ, PORT="18080", KAFKA_BOOTSTRAP_SERVERS="127.0.0.1:9092",
+                            SPRING_MAIN_LAZY_INITIALIZATION="true")
+            with serve(["java", "-jar", str(jar)], auth_env, auth + "/actuator/health"):
+                with serve([binary], env, gateway + "/health"), profiles(auth, user) as callbacks:
+                    check_profiles(gateway, *callbacks)
                     check_sessions(gateway, env["JWT_ISSUER"], check_delivery)
         finally:
             docker("rm", "-f", "gateway-redis-ci")

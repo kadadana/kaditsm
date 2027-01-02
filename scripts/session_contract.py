@@ -2,6 +2,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import json
 import secrets
 import time
@@ -15,30 +16,33 @@ def claims(token):
     return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
 
 
+def gateway_request(gateway, method, path, expected, data=None, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    payload = json.dumps(data).encode() if data is not None else None
+    req = Request(gateway + "/api/v1/" + path, payload, headers, method=method)
+    try:
+        response = build_opener(ProxyHandler({})).open(req, timeout=20)
+    except HTTPError as error:
+        response = error
+    with response:
+        if response.status not in expected:
+            raise RuntimeError(f"{method} {path.split('/')[0]} returned {response.status}, expected {expected}")
+        return response.status, json.loads(response.read() or b"{}")
+
+
+def register(request):
+    account = {"email": f"{uuid.uuid4()}@example.invalid", "password": secrets.token_urlsafe(24)}
+    _, identity = request("POST", "auth/identities", [201], {**account, "tenantId": str(uuid.uuid4())})
+    return account, identity
+
+
 def check_sessions(gateway, issuer, check_delivery, tenant=False):
-    def request(method, path, expected, data=None, token=None):
-        headers = {"Content-Type": "application/json"}
-        if token:
-            headers["Authorization"] = "Bearer " + token
-        payload = json.dumps(data).encode() if data is not None else None
-        req = Request(gateway + "/api/v1/" + path, payload, headers, method=method)
-        try:
-            response = build_opener(ProxyHandler({})).open(req, timeout=20)
-        except HTTPError as error:
-            response = error
-        with response:
-            if response.status not in expected:
-                raise RuntimeError(f"{method} {path.split('/')[0]} returned {response.status}, expected {expected}")
-            return response.status, json.loads(response.read() or b"{}")
-
-    def register():
-        account = {"email": f"{uuid.uuid4()}@example.invalid", "password": secrets.token_urlsafe(24)}
-        _, identity = request("POST", "auth/identities", [201], {**account, "tenantId": str(uuid.uuid4())})
-        return account, identity
-
+    request = partial(gateway_request, gateway)
     request("GET", "auth/.well-known/jwks.json", [200])
-    account, identity = register()
-    _, other = register()
+    account, identity = register(request)
+    _, other = register(request)
     _, pair = request("POST", "auth/sessions", [201], account)
     access = pair["accessToken"]
     refresh = pair["refreshToken"]

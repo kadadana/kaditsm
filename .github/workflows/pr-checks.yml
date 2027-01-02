@@ -107,7 +107,7 @@ jobs:
         with:
           go-version-file: api/v1/gateway/go.mod
           cache: false
-      - name: Run Java tests and verify the Auth session contract through Gateway
+      - name: Run Java tests and verify Auth sessions and User provisioning through Gateway
         working-directory: api/v1/${{ matrix.service }}
         env:
           SPRING_PROFILES_ACTIVE: ci
@@ -127,6 +127,7 @@ jobs:
           JWT_KEY_ID: ephemeral
           JWT_JWKS_URL: http://127.0.0.1:18080/.well-known/jwks.json
           CI_AUTH_REDIS: ${{ job.services.redis.id }}
+          CI_POSTGRES: ${{ job.services.postgres.id }}
           CI_BROKER: ${{ job.services.rabbitmq.id }}
         run: |
           if [[ "${{ matrix.service }}" == auth ]]; then

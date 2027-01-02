@@ -44,6 +44,7 @@ The service runs on a single shared database. Users can only see and manage the 
 - PostgreSQL
 - Redis
 - RabbitMQ (publish)
+- Kafka (publish)
 
 ## API
 
@@ -59,6 +60,10 @@ Endpoints are designed to be RESTful rather than action-based — for example, `
 ## Events
 
 The service publishes blacklisted-token events to RabbitMQ when a token is revoked. It does not consume any events itself.
+
+Registration also queues an `identity.created` event in the Auth database in the transaction that creates the identity. The [outbox script](src/main/resources/identity-outbox.sql) creates the table and index on startup even when Hibernate DDL is disabled. The database owner needs schema creation privileges. A rollback discards both writes. Existing identities are untouched.
+
+The single Auth instance reads up to 25 committed rows every two seconds. It sends JSON keyed by identity ID to Kafka and removes each row only after broker acknowledgement. A failed send leaves the row for retry. Broker acknowledgement and row removal are separate operations, so a restart may resend the same event ID. Monitor pending count and age during outages. See [User provisioning](../user/README.md) for settings and replay behavior.
 
 ## Token Lifecycle
 

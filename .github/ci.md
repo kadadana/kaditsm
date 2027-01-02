@@ -6,16 +6,18 @@
 | --- | --- |
 | tooling | Python unit tests, a disposable Compose rollback rehearsal, bootstrap shell syntax and dev Compose rendering |
 | gateway | Go build, vet, proxy, JWT and consumer tests using the version in `go.mod`, then a Docker build |
-| java | Maven verification for Auth on Java 26 and Project on Java 21, the Auth and Gateway session contract, then Docker builds |
+| java | Maven verification for Auth on Java 26 and Project on Java 21, Gateway sessions, Kafka profile provisioning and Docker builds |
 | dotnet | Release builds of Tenant, User and Permission, Permission integration tests with PostgreSQL, in-memory SpiceDB and the gRPC host, then Tenant and User image builds |
 
 The [Permission test script](../scripts/ci-permission.sh) runs only on hosted PR runners. It writes the checked-out schema to an ephemeral store, applies EF migrations, starts the host and waits for REST health before testing the gRPC endpoint. Inspect the first failing job for diagnostics. Re-run failed checks after fixing a runner or registry outage.
 
 The [session check](../scripts/ci_sessions.py) runs Auth and Gateway on loopback with a temporary signing key, a disposable PostgreSQL database, two Redis instances and RabbitMQ. It registers synthetic identities, verifies login and tenant boundaries, races two refresh requests, then checks logout, message acknowledgement, Redis expiration and denial of revoked tokens.
 
+The [profile check](../scripts/profile_contract.py) starts User with its own empty database and startup migrations enabled. It registers two identities while Kafka is unavailable, compares pending event IDs with delivered JSON after recovery, and checks profile lookup and search through Gateway. It replays an event after a profile edit, injects malformed records and a conflicting tenant, and waits for a later record on the same partition.
+
 ## Coverage limits
 
-Tenant and User have no test projects. The session check covers Auth and Gateway. It does not test downstream tenant policies, Kafka provisioning, production health or database recovery. Run the [development checks](../scripts/README.md) on trusted code when those contracts change.
+Tenant and User have no standalone test projects. The hosted checks do not cover tenant admission policy, production health or database recovery. Run the [development checks](../scripts/README.md) on trusted code when those contracts change.
 
 ## Runner boundaries
 

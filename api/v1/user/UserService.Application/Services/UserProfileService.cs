@@ -42,13 +42,9 @@ public sealed class UserProfileService(
         return new PagedResult<UserProfileDto>(items.Select(i => i.ToDto()).ToList(), page, pageSize, total);
     }
 
-    public async Task EnsureCreatedAsync(Guid identityId, Guid tenantId, string displayName, CancellationToken ct)
+    public Task EnsureCreatedAsync(Guid identityId, Guid tenantId, string displayName, CancellationToken ct)
     {
-        if (await repository.ExistsAsync(identityId, ct))
-            return;
-
         var profile = UserProfile.Create(identityId, tenantId, displayName, clock.GetUtcNow());
-        await repository.AddAsync(profile, ct);
-        await repository.SaveChangesAsync(ct);
+        return repository.AddIfMissingAsync(profile, ct);
     }
 }

@@ -18,6 +18,8 @@ After a Gateway or Auth release, also check `GET /api/v1/auth/.well-known/jwks.j
 
 Session rotation uses a conditional database update. Older Auth images checked Redis alone for rotated refresh tokens. Avoid a downgrade that could accept an already rotated refresh token. Use a forward fix when reverting would lose those checks. A rollback of Gateway also keeps the currently mounted routes file.
 
+After an Auth or User provisioning release, verify the [profile delivery checks](../api/v1/user/README.md) with read-only queries. Keep the outbox and User schema intact on rollback. Older Auth images do not enqueue registrations, so prefer a forward fix to avoid a gap in profile coverage.
+
 ## Monitor and investigate
 
 [Production health](workflows/production-health.yml) runs hourly at minute 17 UTC and accepts manual runs on `main`. It checks all five applications, reports each failure and fails the job if any check fails. Use Actions run history and account notification preferences for alerts. Check the runner separately if runs stay queued. A VM outage also takes this monitor offline.
