@@ -15,6 +15,8 @@ The [session check](../scripts/ci_sessions.py) runs Auth and Gateway on loopback
 
 The [profile check](../scripts/profile_contract.py) starts User with its own empty database and startup migrations enabled. It registers two identities while Kafka is unavailable, compares pending event IDs with delivered JSON after recovery, and checks profile lookup and search through Gateway. It replays an event after a profile edit, injects malformed records and a conflicting tenant, and waits for a later record on the same partition.
 
+The [tenant check](../scripts/tenant_contract.py) uses two identities in one tenant and a third in another. It exercises Auth, User and Project through Gateway and directly, including conflicting identity headers, profile writes, membership removal and archive permissions. Project starts with its own empty database and Flyway migrations. See [tenant boundaries](tenancy.md) for the limits of these checks.
+
 ## Coverage limits
 
 Tenant and User have no standalone test projects. The hosted checks do not cover tenant admission policy, production health or database recovery. Run the [development checks](../scripts/README.md) on trusted code when those contracts change.
