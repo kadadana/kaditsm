@@ -16,12 +16,16 @@ def claims(token):
     return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
 
 
-def gateway_request(gateway, method, path, expected, data=None, token=None):
-    headers = {"Content-Type": "application/json"}
+def gateway_request(gateway, method, path, expected, data=None, token=None, headers=None):
+    return api_request(gateway + "/api/v1", method, path, expected, data, token, headers)
+
+
+def api_request(base, method, path, expected, data=None, token=None, headers=None):
+    headers = {"Content-Type": "application/json", **(headers or {})}
     if token:
         headers["Authorization"] = "Bearer " + token
     payload = json.dumps(data).encode() if data is not None else None
-    req = Request(gateway + "/api/v1/" + path, payload, headers, method=method)
+    req = Request(base + "/" + path, payload, headers, method=method)
     try:
         response = build_opener(ProxyHandler({})).open(req, timeout=20)
     except HTTPError as error:
@@ -32,9 +36,9 @@ def gateway_request(gateway, method, path, expected, data=None, token=None):
         return response.status, json.loads(response.read() or b"{}")
 
 
-def register(request):
+def register(request, tenant_id=None):
     account = {"email": f"{uuid.uuid4()}@example.invalid", "password": secrets.token_urlsafe(24)}
-    _, identity = request("POST", "auth/identities", [201], {**account, "tenantId": str(uuid.uuid4())})
+    _, identity = request("POST", "auth/identities", [201], {**account, "tenantId": tenant_id or str(uuid.uuid4())})
     return account, identity
 
 

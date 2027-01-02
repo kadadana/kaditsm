@@ -107,7 +107,7 @@ jobs:
         with:
           go-version-file: api/v1/gateway/go.mod
           cache: false
-      - name: Run Java tests and verify Auth sessions and User provisioning through Gateway
+      - name: Run Java tests and verify sessions, profiles and project membership in the Auth job
         working-directory: api/v1/${{ matrix.service }}
         env:
           SPRING_PROFILES_ACTIVE: ci
